@@ -67,6 +67,8 @@ static struct {
     int fd;
     bool leased;
     uint32_t conn, crtc, plane, mode_blob;
+    drmModeModeInfo mode0;  // (the panel's own mode, put back at the end when bf_video_match_rate changed it)
+    uint32_t mode0_blob;
     drmModeModeInfo mode;
     bool need_modeset;
     uint32_t p_fb, p_crtc, p_sx, p_sy, p_sw, p_sh, p_cx, p_cy, p_cw, p_ch, p_conn_crtc, p_mode, p_active, p_infence;
@@ -763,10 +765,66 @@ void bf_video_canvas_done(void)
     K.canvas_shown = -1;
 }
 
+// The panel's refresh matched to the game's: a 50 Hz game (the Commodore 64, PAL systems) on a 60 Hz panel ran one
+// core frame per refresh with every 6th refresh repeating one (judder), and each frame had 16.7 ms where it gets 20.
+// Same pixel clock, same lines and timings, only a longer vertical front porch (more blank lines between frames), so
+// the link and the panel see nothing new but a longer pause; tried with a TEST_ONLY commit first, the panel's mode
+// kept when the driver refuses. Slower rates only (45 Hz up to 2 % under the panel's), the panel's own mode back at
+// bf_video_close. Returns whether the mode changed (then bf_video_refresh() is the game's rate).
+bool bf_video_match_rate(double fps)
+{
+    if (K.fd < 0 || !K.crtc || !K.mode.htotal || !K.mode.vtotal || !K.mode.clock) return false;
+    const double cur = bf_video_refresh();
+    drmModeModeInfo m = K.mode;
+    const unsigned vt = bf_vtotal_for_rate(m.clock, m.htotal, m.vtotal, fps);
+    if (!vt) return false;
+    const uint16_t add = (uint16_t)(vt - m.vtotal);
+    m.vsync_start += add;
+    m.vsync_end += add;
+    m.vtotal = (uint16_t)vt;
+    m.vrefresh = (uint32_t)(fps + 0.5);
+    m.type &= ~DRM_MODE_TYPE_PREFERRED;
+    snprintf(m.name, sizeof m.name, "%ux%u@%.0f", m.hdisplay, m.vdisplay, fps);
+    uint32_t blob = 0;
+    if (drmModeCreatePropertyBlob(K.fd, &m, sizeof m, &blob)) { bf_log("kms: no mode blob for %.3f Hz: %s", fps, strerror(errno)); return false; }
+    drmModeAtomicReq* r = drmModeAtomicAlloc();
+    drmModeAtomicAddProperty(r, K.conn, K.p_conn_crtc, K.crtc);
+    drmModeAtomicAddProperty(r, K.crtc, K.p_mode, blob);
+    drmModeAtomicAddProperty(r, K.crtc, K.p_active, 1);
+    const int ret = drmModeAtomicCommit(K.fd, r, DRM_MODE_ATOMIC_TEST_ONLY | DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+    drmModeAtomicFree(r);
+    if (ret) {
+        bf_log("kms: the panel refuses %.3f Hz (%u lines): %s; it stays at %.3f Hz", fps, vt, strerror(-ret), cur);
+        drmModeDestroyPropertyBlob(K.fd, blob);
+        return false;
+    }
+    K.mode0 = K.mode;
+    K.mode0_blob = K.mode_blob;
+    K.mode = m;
+    K.mode_blob = blob;
+    K.need_modeset = true;
+    bf_log("kms: panel at %.3f Hz for the game's %.3f fps (%u lines, %u blank more; %.3f Hz before)", bf_video_refresh(),
+           fps, vt, add, cur);
+    return true;
+}
+
 void bf_video_close(void)
 {
     if (K.fd < 0) return;
     while (K.pending >= 0) bf_video_events();
+    // the panel's own mode back (bf_video_match_rate), before the lease goes back to banana-ui, which only flips
+    if (K.mode0_blob && K.mode0.vtotal) {
+        drmModeAtomicReq* r = drmModeAtomicAlloc();
+        drmModeAtomicAddProperty(r, K.conn, K.p_conn_crtc, K.crtc);
+        drmModeAtomicAddProperty(r, K.crtc, K.p_mode, K.mode0_blob);
+        drmModeAtomicAddProperty(r, K.crtc, K.p_active, 1);
+        const int ret = drmModeAtomicCommit(K.fd, r, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+        drmModeAtomicFree(r);
+        bf_log("kms: panel back at %.3f Hz%s", K.mode0.clock * 1000.0 / ((double)K.mode0.htotal * K.mode0.vtotal),
+               ret ? " FAILED" : "");
+        K.mode = K.mode0;
+        K.mode0_blob = 0;
+    }
     // (the buffers go with the fd; closing it ends master or hands the lease back to banana-ui, which draws again)
     for (int i = 0; i < NBUF; i++) freebuf(&K.b[i]);
     for (int i = 0; i < 2; i++) freebuf(&K.canvas[i]);

@@ -75,6 +75,7 @@ void bf_video_events(void)
     last_flip = tick;
 }
 double bf_video_refresh(void) { return 60.0; }
+bool bf_video_match_rate(double fps) { (void)fps; return false; }
 int bf_video_size(int* w, int* h) { *w = 640; *h = 480; return 0; }
 uint32_t* bf_video_grab(int* w, int* h) { (void)w; (void)h; return NULL; }
 double bf_video_last_flip_ms(void) { return last_flip; }

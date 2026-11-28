@@ -248,9 +248,23 @@ static void test_memmap(void)
     CHECK(f == &e[0] && off == 0x100);
 }
 
+// a 50 Hz game on a panel: the lines for its rate at the same pixel clock (bf_video_match_rate)
+static void test_vtotal_for_rate(void)
+{
+    // VESA 1024x768@60 (65 MHz, 1344 x 806 = 60.004 Hz): the C64's 50.125 fps -> 965 lines (49.99... ~50.12 Hz)
+    const unsigned vt = bf_vtotal_for_rate(65000, 1344, 806, 50.125);
+    CHECK(vt == 965);
+    CHECK(fabs(65000e3 / (1344.0 * vt) - 50.125) < 0.05);
+    CHECK(bf_vtotal_for_rate(65000, 1344, 806, 59.73) == 0);   // a 59.7 Hz game: one frame a refresh already
+    CHECK(bf_vtotal_for_rate(65000, 1344, 806, 60.0) == 0);    // the panel's own rate
+    CHECK(bf_vtotal_for_rate(65000, 1344, 806, 30.0) == 0);    // too slow a panel: not tried
+    CHECK(bf_vtotal_for_rate(0, 1344, 806, 50.0) == 0);        // no mode
+}
+
 int main(void)
 {
     test_memmap();
+    test_vtotal_for_rate();
     test_paths();
     test_conf();
     test_system_setting();

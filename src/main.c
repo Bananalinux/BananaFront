@@ -700,6 +700,9 @@ int main(int argc, char** argv)
     bf_video_opts vo = { .screen = A.screen, .top_conn = top ? top : "DSI-2", .scale = A.scale };
     if (!bf_video_open(&vo)) { sram_save(true); bf_core_close(); return 1; }
     if (A.shader && *A.shader) bf_video_shader(A.shader);
+    // a 50 Hz game: the panel at its rate (BANANAFRONT_MATCH_RATE=1, the launcher's per-system setting), one frame per
+    // refresh instead of time-paced frames with a repeated refresh in every six
+    if (getenv("BANANAFRONT_MATCH_RATE") && atoi(getenv("BANANAFRONT_MATCH_RATE"))) bf_video_match_rate(bf_core_fps());
     const double refresh = bf_video_refresh();
     // one core frame per refresh when the rates are within 2 % (59.73-60.10 Hz games on a 60.005 Hz panel), the
     // sound scaled to match; else (a 50 Hz game) frames are paced by time and some refreshes repeat one

@@ -22,6 +22,7 @@ bool bf_video_flip_pending(void);
 int bf_video_fd(void);           // poll() it for flip events (-1: none, use bf_video_wait)
 void bf_video_events(void);      // after the fd is readable: the flip done
 double bf_video_refresh(void);   // Hz
+bool bf_video_match_rate(double fps);   // the panel's refresh to the game's (50 Hz games), its own mode back at close
 int bf_video_size(int* w, int* h);  // the panel
 // the last frame shown, as XRGB8888 (for thumbnails, screenshots): malloc'd, w x h; NULL if none
 uint32_t* bf_video_grab(int* w, int* h);

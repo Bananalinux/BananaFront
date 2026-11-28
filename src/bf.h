@@ -73,6 +73,9 @@ void bf_resampler_reset(bf_resampler* r);
 size_t bf_resample(bf_resampler* r, const int16_t* in, size_t in_frames, int16_t* out, size_t out_max, double ratio);
 // RetroArch's dynamic rate control: the ratio nudged by how full the device buffer is (fill 0..1, 0.5 = target)
 double bf_drc_ratio(double base_ratio, double fill, double max_delta);
+// the lines a panel's mode needs for a game's rate at the same pixel clock and width (bf_video_match_rate): 0 when the
+// game isn't 45 Hz up to 2 % under the panel's own refresh, or the mode can't take it
+unsigned bf_vtotal_for_rate(unsigned clock_khz, unsigned htotal, unsigned vtotal, double fps);
 
 // ---- statefile.c: RetroArch's savestate container (RASTATE blocks, optional RZIP compression) ----------------
 // wrap core data into RetroArch's format (compressed: #RZIPv1#), malloc'd result; NULL on error

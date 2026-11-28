@@ -54,6 +54,15 @@ size_t bf_resample(bf_resampler* r, const int16_t* in, size_t in_frames, int16_t
     }
 }
 
+unsigned bf_vtotal_for_rate(unsigned clock_khz, unsigned htotal, unsigned vtotal, double fps)
+{
+    if (!clock_khz || !htotal || !vtotal || fps < 45.0) return 0;
+    const double cur = clock_khz * 1000.0 / ((double)htotal * vtotal);
+    if (fps > cur * 0.98) return 0;
+    const unsigned vt = (unsigned)(clock_khz * 1000.0 / ((double)htotal * fps) + 0.5);
+    return vt > vtotal && vt <= 0xffff ? vt : 0;
+}
+
 double bf_drc_ratio(double base_ratio, double fill, double max_delta)
 {
     if (fill < 0) fill = 0;
