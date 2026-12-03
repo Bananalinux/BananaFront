@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "bf.h"
+#include "input.h"
 #include "unzip.h"
 
 __attribute__((weak)) void bf_mmap_changed(void) {}
@@ -207,7 +208,7 @@ static bool environment(unsigned cmd, void* data)
     case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
     case RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES:
-        *(uint64_t*)data = (1 << RETRO_DEVICE_JOYPAD) | (1 << RETRO_DEVICE_ANALOG);
+        *(uint64_t*)data = (1 << RETRO_DEVICE_JOYPAD) | (1 << RETRO_DEVICE_ANALOG) | (1 << RETRO_DEVICE_KEYBOARD);
         return true;
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: ((struct retro_log_callback*)data)->log = core_log; return true;
     case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: {
@@ -290,7 +291,12 @@ static bool environment(unsigned cmd, void* data)
     case RETRO_ENVIRONMENT_GET_LED_INTERFACE: return false;
     case RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER: return bf_direct_framebuffer(data);
     case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT: return false;
-    case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: return true;
+    case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: {
+        // (VICE types with it; dropped, a C64 game in BananaFront never saw a key of the on-screen keyboard)
+        const struct retro_keyboard_callback* k = data;
+        bf_input_set_keyboard(k ? k->callback : NULL);
+        return true;
+    }
     case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK: return false;
     case RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK: return false;
     case RETRO_ENVIRONMENT_GET_THROTTLE_STATE: {
@@ -417,6 +423,7 @@ void bf_core_close(void)
     if (!g_core.dl) return;
     g_core.unload_game();
     g_core.deinit();
+    bf_input_set_keyboard(NULL);
     // (no dlclose: some cores' static destructors run after their deinit and expect the library still mapped)
     free(g_core.rom_data);
     free(g_core.mmap);

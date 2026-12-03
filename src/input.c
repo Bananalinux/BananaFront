@@ -24,6 +24,8 @@ typedef struct {
     struct input_absinfo ax[ABS_CNT > 0x40 ? 0x40 : ABS_CNT];
     bool has_abs[0x40];
     int port;  // the player: the handheld's own pad (and keyboards) 0, other pads 1-3 in the order they were found
+    bool keyboard;  // a typing keyboard (letters, space, Return): its keys go to a computer core's keyboard too
+    bool onscreen;  // BananaLinux's on-screen keyboard (BF_ONSCREEN_KEYBOARD): only to the core's keyboard
 } dev_t_;
 static dev_t_ devs[MAXDEV];
 static int ndevs;
@@ -48,8 +50,10 @@ static void raw_push(int code, int value)
     rawq[(raw_head + raw_n++) % 64].code = code;
     rawq[(raw_head + raw_n - 1) % 64].value = value;
 }
+static void kb_release_all(void);
 void bf_input_raw(bool on)
 {
+    if (on) kb_release_all();  // (a key held as the menu opened: its release goes to the menu, the game kept it down)
     raw_mode = on;
     raw_n = 0;
     if (!on) { memset(pbuttons, 0, sizeof pbuttons); hotkey_down = false; }  // (what was held in the menu doesn't carry into the game)
@@ -69,6 +73,131 @@ static bool pad_swap_ab, pad_swap_xy, pad_stick_dpad;
 void bf_input_set_pad(bool swap_ab, bool swap_xy, bool stick_dpad) { pad_swap_ab = swap_ab; pad_swap_xy = swap_xy; pad_stick_dpad = stick_dpad; }
 
 #define BIT(a, i) (((a)[(i) / (8 * sizeof(long))] >> ((i) % (8 * sizeof(long)))) & 1)
+
+// ---- a computer's keyboard (VICE, Fuse): the keys held as RETROK_*, for the core's callback and RETRO_DEVICE_KEYBOARD
+static retro_keyboard_event_t kb_cb;
+static bool kb_held[RETROK_LAST];
+static bool kb_caps;  // (Caps Lock's toggle)
+void bf_input_set_keyboard(retro_keyboard_event_t fn) { kb_cb = fn; }
+
+// the Linux key code as libretro's key (0: none)
+static unsigned retrok(int code)
+{
+    static const char letters[] = "qwertyuiop" "asdfghjkl" "zxcvbnm";
+    static const unsigned short row_q[] = { KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_P,
+                                            KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L,
+                                            KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M };
+    for (unsigned i = 0; i < sizeof row_q / sizeof row_q[0]; i++) if (code == row_q[i]) return (unsigned char)letters[i];
+    if (code >= KEY_1 && code <= KEY_9) return RETROK_1 + (unsigned)(code - KEY_1);
+    if (code >= KEY_F1 && code <= KEY_F10) return RETROK_F1 + (unsigned)(code - KEY_F1);
+    switch (code) {
+    case KEY_0: return RETROK_0;
+    case KEY_F11: return RETROK_F11;
+    case KEY_F12: return RETROK_F12;
+    case KEY_ENTER: return RETROK_RETURN;
+    case KEY_ESC: return RETROK_ESCAPE;
+    case KEY_BACKSPACE: return RETROK_BACKSPACE;
+    case KEY_TAB: return RETROK_TAB;
+    case KEY_SPACE: return RETROK_SPACE;
+    case KEY_MINUS: return RETROK_MINUS;
+    case KEY_EQUAL: return RETROK_EQUALS;
+    case KEY_LEFTBRACE: return RETROK_LEFTBRACKET;
+    case KEY_RIGHTBRACE: return RETROK_RIGHTBRACKET;
+    case KEY_BACKSLASH: return RETROK_BACKSLASH;
+    case KEY_SEMICOLON: return RETROK_SEMICOLON;
+    case KEY_APOSTROPHE: return RETROK_QUOTE;
+    case KEY_GRAVE: return RETROK_BACKQUOTE;
+    case KEY_COMMA: return RETROK_COMMA;
+    case KEY_DOT: return RETROK_PERIOD;
+    case KEY_SLASH: return RETROK_SLASH;
+    case KEY_102ND: return RETROK_OEM_102;
+    case KEY_CAPSLOCK: return RETROK_CAPSLOCK;
+    case KEY_LEFTSHIFT: return RETROK_LSHIFT;
+    case KEY_RIGHTSHIFT: return RETROK_RSHIFT;
+    case KEY_LEFTCTRL: return RETROK_LCTRL;
+    case KEY_RIGHTCTRL: return RETROK_RCTRL;
+    case KEY_LEFTALT: return RETROK_LALT;
+    case KEY_RIGHTALT: return RETROK_RALT;
+    case KEY_LEFTMETA: return RETROK_LMETA;
+    case KEY_RIGHTMETA: return RETROK_RMETA;
+    case KEY_UP: return RETROK_UP;
+    case KEY_DOWN: return RETROK_DOWN;
+    case KEY_LEFT: return RETROK_LEFT;
+    case KEY_RIGHT: return RETROK_RIGHT;
+    case KEY_INSERT: return RETROK_INSERT;
+    case KEY_DELETE: return RETROK_DELETE;
+    case KEY_HOME: return RETROK_HOME;
+    case KEY_END: return RETROK_END;
+    case KEY_PAGEUP: return RETROK_PAGEUP;
+    case KEY_PAGEDOWN: return RETROK_PAGEDOWN;
+    case KEY_NUMLOCK: return RETROK_NUMLOCK;
+    case KEY_SCROLLLOCK: return RETROK_SCROLLOCK;
+    case KEY_SYSRQ: return RETROK_PRINT;
+    case KEY_PAUSE: return RETROK_PAUSE;
+    case KEY_KP0: return RETROK_KP0;
+    case KEY_KP1: return RETROK_KP1;
+    case KEY_KP2: return RETROK_KP2;
+    case KEY_KP3: return RETROK_KP3;
+    case KEY_KP4: return RETROK_KP4;
+    case KEY_KP5: return RETROK_KP5;
+    case KEY_KP6: return RETROK_KP6;
+    case KEY_KP7: return RETROK_KP7;
+    case KEY_KP8: return RETROK_KP8;
+    case KEY_KP9: return RETROK_KP9;
+    case KEY_KPDOT: return RETROK_KP_PERIOD;
+    case KEY_KPSLASH: return RETROK_KP_DIVIDE;
+    case KEY_KPASTERISK: return RETROK_KP_MULTIPLY;
+    case KEY_KPMINUS: return RETROK_KP_MINUS;
+    case KEY_KPPLUS: return RETROK_KP_PLUS;
+    case KEY_KPENTER: return RETROK_KP_ENTER;
+    case KEY_KPEQUAL: return RETROK_KP_EQUALS;
+    default: return 0;
+    }
+}
+
+static uint16_t kb_mods(void)
+{
+    uint16_t m = 0;
+    if (kb_held[RETROK_LSHIFT] || kb_held[RETROK_RSHIFT]) m |= RETROKMOD_SHIFT;
+    if (kb_held[RETROK_LCTRL] || kb_held[RETROK_RCTRL]) m |= RETROKMOD_CTRL;
+    if (kb_held[RETROK_LALT] || kb_held[RETROK_RALT]) m |= RETROKMOD_ALT;
+    if (kb_held[RETROK_LMETA] || kb_held[RETROK_RMETA]) m |= RETROKMOD_META;
+    if (kb_caps) m |= RETROKMOD_CAPSLOCK;
+    return m;
+}
+
+// the character a pressed key types (a US layout, as banana-ui's keyboard is laid out); 0 for none
+static uint32_t kb_char(unsigned k, uint16_t mods)
+{
+    if (mods & (RETROKMOD_CTRL | RETROKMOD_ALT | RETROKMOD_META)) return 0;
+    const bool shift = mods & RETROKMOD_SHIFT;
+    if (k >= RETROK_a && k <= RETROK_z) return shift != !!(mods & RETROKMOD_CAPSLOCK) ? k - 32 : k;
+    static const char plain[] = "1234567890-=[]\\;'`,./", shifted[] = "!@#$%^&*()_+{}|:\"~<>?";
+    const char* p = k && k < 128 ? strchr(plain, (int)k) : NULL;
+    if (p) return shift ? (unsigned char)shifted[p - plain] : k;
+    switch (k) {
+    case RETROK_SPACE: case RETROK_RETURN: case RETROK_TAB: case RETROK_BACKSPACE: case RETROK_ESCAPE: return k;
+    default: return 0;
+    }
+}
+
+static void kb_key(int code, bool down)
+{
+    const unsigned k = retrok(code);
+    if (!k || kb_held[k] == down) return;  // (the same key on two keyboards: one press)
+    kb_held[k] = down;
+    if (k == RETROK_CAPSLOCK && down) kb_caps = !kb_caps;
+    const uint16_t m = kb_mods();
+    if (kb_cb) kb_cb(down, k, down ? kb_char(k, m) : 0, m);
+}
+
+static void kb_release_all(void)
+{
+    for (int code = 0; code < KEY_MAX; code++) {
+        const unsigned k = retrok(code);
+        if (k && kb_held[k]) kb_key(code, false);
+    }
+}
 
 static int map_key(int code)
 {
@@ -94,23 +223,21 @@ static int map_key(int code)
 }
 static bool is_hotkey(int code) { return code == BTN_MODE || code == KEY_F1; }
 
-static void open_dev(const char* path)
+// a device opened (fd, its name and key/axis bits): kept as a pad or keyboard, else closed (tests: a pipe for its fd)
+static void add_dev(int fd, const char* name, const unsigned long* keys, const unsigned long* abs)
 {
-    if (ndevs >= MAXDEV) return;
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return;
-    unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = { 0 }, abs[ABS_MAX / (8 * sizeof(long)) + 1] = { 0 };
-    ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs);
     // a touchscreen is the panel's (banana-ui reads the game panel's own); a pad or keyboard has these
     const bool touch = BIT(abs, ABS_MT_POSITION_X) || BIT(keys, BTN_TOUCH);
+    const bool keyboard = BIT(keys, KEY_A) && BIT(keys, KEY_Z) && BIT(keys, KEY_SPACE) && BIT(keys, KEY_ENTER);
     const bool pad = BIT(keys, BTN_SOUTH) || BIT(keys, BTN_DPAD_UP) || BIT(abs, ABS_HAT0X) || BIT(keys, KEY_UP) ||
-                     BIT(keys, KEY_VOLUMEUP);
-    if (touch || !pad) { close(fd); return; }
+                     BIT(keys, KEY_VOLUMEUP) || keyboard;
+    if (touch || !pad || ndevs >= MAXDEV) { close(fd); return; }
     dev_t_* d = &devs[ndevs++];
     memset(d, 0, sizeof *d);
     d->fd = fd;
-    ioctl(fd, EVIOCGNAME(sizeof d->name), d->name);
+    snprintf(d->name, sizeof d->name, "%s", name);
+    d->keyboard = keyboard;
+    d->onscreen = keyboard && !strcmp(d->name, BF_ONSCREEN_KEYBOARD);
     // players: the built-in pad first; another pad (USB, Bluetooth) the next free player; keyboards, the volume keys:
     // player 1
     const bool joypad = BIT(keys, BTN_SOUTH) || BIT(keys, BTN_DPAD_UP) || BIT(abs, ABS_HAT0X);
@@ -125,7 +252,23 @@ static void open_dev(const char* path)
     }
     for (int a = 0; a < 0x40; a++)
         if (BIT(abs, a) && ioctl(fd, EVIOCGABS(a), &d->ax[a]) == 0) d->has_abs[a] = true;
-    bf_log("input: %s (%s)", d->name, path);
+}
+
+static void open_dev(const char* path)
+{
+    if (ndevs >= MAXDEV) return;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return;
+    unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = { 0 }, abs[ABS_MAX / (8 * sizeof(long)) + 1] = { 0 };
+    char name[128] = "";
+    ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
+    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof abs), abs);
+    ioctl(fd, EVIOCGNAME(sizeof name), name);
+    const int before = ndevs;
+    add_dev(fd, name, keys, abs);
+    if (ndevs > before)
+        bf_log("input: %s (%s)%s", name, path, devs[ndevs - 1].onscreen ? ": the on-screen keyboard, typing for the game"
+                                              : devs[ndevs - 1].keyboard ? ": a keyboard" : "");
 }
 
 // pads that come and go (USB, Bluetooth) while a game runs: /dev/input watched with inotify; a new event node is
@@ -186,11 +329,17 @@ static void set_button(int id, bool down)
     else pbuttons[cur_port] &= ~(1u << id);
 }
 
-static void key_event(int code, int value)
+static void key_event(const dev_t_* d, int code, int value)
 {
     if (value == 2) return;  // (autorepeat)
+    // the on-screen keyboard types for the game: its F1 is the C64's F1, not the menu, its Return no START and its
+    // letters no pad buttons (X, A, Q... are on a keyboard's pad keys); with the menu open, nothing
+    if (d->onscreen) { if (!raw_mode) kb_key(code, value != 0); return; }
     if (raw_mode) { raw_push(code, value); return; }
     const bool down = value != 0;
+    // another keyboard (USB, Bluetooth) types for a computer's core too, as in RetroArch, and keeps its pad keys and
+    // F1, BananaFront's menu
+    if (d->keyboard && !is_hotkey(code)) kb_key(code, down);
     if (is_hotkey(code)) {
         // F alone opens the menu only as a TAP: pressed and let go here, in the game, with no other button held or
         // pressed in between. A release whose press wasn't seen in the game is ignored: the menu closes on F's press
@@ -264,7 +413,7 @@ void bf_input_read(int fd)
         while ((r = read(fd, ev, sizeof ev)) > 0) {
             for (size_t k = 0; k < (size_t)r / sizeof *ev; k++) {
                 const struct input_event* e = &ev[k];
-                if (e->type == EV_KEY) key_event(e->code, e->value);
+                if (e->type == EV_KEY) key_event(d, e->code, e->value);
                 else if (e->type == EV_ABS && e->code < 0x40 && d->has_abs[e->code]) {
                     if (raw_mode && (e->code == ABS_HAT0X || e->code == ABS_HAT0Y)) {
                         int* h = e->code == ABS_HAT0X ? &hat_x : &hat_y;
@@ -291,6 +440,7 @@ void bf_input_read(int fd)
         }
         if (r < 0 && errno == ENODEV) {  // unplugged
             close(fd);
+            if (d->keyboard) kb_release_all();  // (no key left held down in the game)
             devs[i] = devs[--ndevs];
         }
         return;
@@ -310,7 +460,7 @@ void bf_input_poll(void)
 int16_t bf_input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
     if (port >= NPORT) return 0;
-    switch (device) {
+    switch (device & RETRO_DEVICE_MASK) {
     case RETRO_DEVICE_JOYPAD:
         if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)game_buttons[port];
         return id < 16 ? (game_buttons[port] >> id) & 1 : 0;
@@ -319,6 +469,8 @@ int16_t bf_input_state(unsigned port, unsigned device, unsigned index, unsigned 
         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id < 2) return paxes[port][id];
         if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT && id < 2) return paxes[port][2 + id];
         return 0;
+    case RETRO_DEVICE_KEYBOARD:  // (any port: VICE reads 0, Fuse its "Sinclair Keyboard" port, 2)
+        return id < RETROK_LAST && kb_held[id];
     default: return 0;
     }
 }

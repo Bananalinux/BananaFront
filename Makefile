@@ -68,15 +68,28 @@ build/host/test_menu_cjk: tests/test_menu_cjk.c src/menu.c src/lang.c src/*.h
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) -Isrc -o $@ tests/test_menu_cjk.c src/lang.c -lm -lpthread
 BANANA_RNDS_FONTS ?= $(firstword $(wildcard $(HOME)/BananaLinux/ui/assets/rnds/fonts) /usr/share/banana/rnds/fonts)
 
+# keyboards in input.c: the on-screen keyboard to a computer core's keyboard only (a pipe for the device)
+build/host/test_input: tests/test_input.c src/input.c src/util.c tests/stub_core.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(DEFS) -Isrc -o $@ tests/test_input.c src/util.c \
+		tests/stub_core.c -lz -lm
+
+# banana-ui's on-screen keyboard on /dev/uinput (tests/keyboard-test.sh)
+build/host/vkbd_tap: tests/vkbd_tap.c
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -std=gnu11 -Wall -Wextra -o $@ tests/vkbd_tap.c
+
 build/host/test_cpugov: tests/test_cpugov.c src/cpugov.c src/cpugov.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_cpugov.c src/cpugov.c
-test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so
+test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input
 	./build/host/test_unit
+	./build/host/test_input
 	./build/host/test_cpugov
 	./build/host/test_gpufloor
 	ASAN_OPTIONS=detect_leaks=0 BANANA_RNDS_FONTS=$(BANANA_RNDS_FONTS) ./build/host/test_menu_cjk; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 	tests/core-test.sh
+	tests/keyboard-test.sh; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 
 # the shared companion code: the copies in src/third_party/bcomp follow ~/banana-emu/common/companion
 sync-common:

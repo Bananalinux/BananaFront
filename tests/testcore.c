@@ -50,6 +50,28 @@ static void send_maps(void)
     struct retro_memory_map m = { d, 1 };
     fprintf(stderr, "testcore: memory_maps = %d\n", env(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &m));
 }
+// TESTCORE_KEYBOARD: a computer's core (VICE, Fuse): the keyboard callback and RETRO_DEVICE_KEYBOARD polled on the
+// ports those cores read (VICE port 0, Fuse's "Sinclair Keyboard" port 2), each change printed
+static int kb_test;
+static void kb_event(bool down, unsigned code, uint32_t ch, uint16_t mod)
+{
+    fprintf(stderr, "testcore: kbcb %s %u char %u mod %u\n", down ? "down" : "up", code, (unsigned)ch, (unsigned)mod);
+}
+static void kb_poll(void)
+{
+    static const unsigned keys[] = { RETROK_a, RETROK_l, RETROK_x, RETROK_2, RETROK_RETURN, RETROK_F1, RETROK_LSHIFT, RETROK_UP };
+    static bool was[2][sizeof keys / sizeof keys[0]];
+    static unsigned last_pad;
+    for (unsigned pi = 0; pi < 2; pi++)
+        for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; k++) {
+            const bool now = input(pi * 2, RETRO_DEVICE_KEYBOARD, 0, keys[k]) != 0;
+            if (now != was[pi][k]) fprintf(stderr, "testcore: kbstate port %u key %u %s\n", pi * 2, keys[k], now ? "down" : "up");
+            was[pi][k] = now;
+        }
+    const unsigned pad = (unsigned)(unsigned short)input(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    if (pad != last_pad) fprintf(stderr, "testcore: joypad 0x%x\n", pad);
+    last_pad = pad;
+}
 static int frame_us = -1, spike_every;  // TESTCORE_FRAME_MS / TESTCORE_SPIKE_EVERY: a heavy core with load spikes
 RETRO_API void retro_run(void)
 {
@@ -60,6 +82,7 @@ RETRO_API void retro_run(void)
     }
     if (frame_us) usleep((useconds_t)(spike_every && frame % spike_every == spike_every - 1 ? frame_us * 2 + 4000 : frame_us));
     if (maps_late == 1) { send_maps(); maps_late = 2; }
+    if (kb_test) kb_poll();
     frame++;
     ram[0] = (unsigned char)frame;
     for (int i = 0; i < 64 * 48; i++) fb[i] = (unsigned short)(i + frame);
@@ -84,6 +107,14 @@ RETRO_API bool retro_load_game(const struct retro_game_info* g)
     fprintf(stderr, "testcore: fastforwarding = %d\n", env(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &b));
     for (unsigned i = 0; i < sizeof ram; i++) ram[i] = (unsigned char)(i * 7);
     memcpy(ram + 0x100, "TESTCORE", 8);
+    if (getenv("TESTCORE_KEYBOARD")) {
+        kb_test = 1;
+        struct retro_keyboard_callback cb = { kb_event };
+        fprintf(stderr, "testcore: keyboard_callback = %d\n", env(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &cb));
+        uint64_t caps = 0;
+        env(RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES, &caps);
+        fprintf(stderr, "testcore: keyboard_capability = %d\n", (int)(caps >> RETRO_DEVICE_KEYBOARD & 1));
+    }
     if (getenv("TESTCORE_LATE_MAPS")) maps_late = 1;
     else send_maps();
     return true;
