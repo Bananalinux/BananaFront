@@ -61,13 +61,21 @@ build/host/test_gpufloor: tests/test_gpufloor.c src/gpufloor.c src/gpufloor.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_gpufloor.c src/gpufloor.c
 
+# the in-game menu's text with a Korean game name (BananaLinux #349); the fonts from BananaLinux's ui/assets/rnds/fonts
+# ($(BANANA_RNDS_FONTS), else a BananaLinux clone beside this one or the installed ones; skipped without them)
+build/host/test_menu_cjk: tests/test_menu_cjk.c src/menu.c src/lang.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) -Isrc -o $@ tests/test_menu_cjk.c src/lang.c -lm -lpthread
+BANANA_RNDS_FONTS ?= $(firstword $(wildcard $(HOME)/BananaLinux/ui/assets/rnds/fonts) /usr/share/banana/rnds/fonts)
+
 build/host/test_cpugov: tests/test_cpugov.c src/cpugov.c src/cpugov.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_cpugov.c src/cpugov.c
-test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/bananafront build/host/testcore.so
+test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so
 	./build/host/test_unit
 	./build/host/test_cpugov
 	./build/host/test_gpufloor
+	ASAN_OPTIONS=detect_leaks=0 BANANA_RNDS_FONTS=$(BANANA_RNDS_FONTS) ./build/host/test_menu_cjk; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 	tests/core-test.sh
 
 # the shared companion code: the copies in src/third_party/bcomp follow ~/banana-emu/common/companion
