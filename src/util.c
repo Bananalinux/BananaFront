@@ -166,15 +166,24 @@ const char* bf_data_dir(void)
     return d && *d ? d : "/data/bananafront";
 }
 
-int bf_swap_ab(int id)
+void bf_pad_swaps(const char* data, const char* etc, const char* system, bool* ab, bool* xy)
 {
-    switch (id) {
-    case RETRO_DEVICE_ID_JOYPAD_A: return RETRO_DEVICE_ID_JOYPAD_B;
-    case RETRO_DEVICE_ID_JOYPAD_B: return RETRO_DEVICE_ID_JOYPAD_A;
-    case RETRO_DEVICE_ID_JOYPAD_X: return RETRO_DEVICE_ID_JOYPAD_Y;
-    case RETRO_DEVICE_ID_JOYPAD_Y: return RETRO_DEVICE_ID_JOYPAD_X;
-    default: return id;
-    }
+    char v[16] = "";
+    *ab = bf_system_setting(data, etc, "ra_swap_ab", system, v, sizeof v) && !strcmp(v, "on");
+    *xy = bf_system_setting(data, etc, "ra_swap_xy", system, v, sizeof v) ? !strcmp(v, "on") : *ab;
+}
+
+static uint32_t swap_bits(uint32_t b, int i, int j)
+{
+    const uint32_t bi = b >> i & 1, bj = b >> j & 1;
+    return (b & ~(1u << i | 1u << j)) | bi << j | bj << i;
+}
+
+uint32_t bf_swap_pad(uint32_t b, bool ab, bool xy)
+{
+    if (ab) b = swap_bits(b, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_B);
+    if (xy) b = swap_bits(b, RETRO_DEVICE_ID_JOYPAD_X, RETRO_DEVICE_ID_JOYPAD_Y);
+    return b;
 }
 
 uint32_t bf_stick_dpad(int x, int y)

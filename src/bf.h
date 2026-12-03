@@ -35,8 +35,11 @@ int bf_scale_load(const char* data, const char* system);
 bool bf_scale_store(const char* data, const char* system, int scale);
 // BananaFront's own folder ($BANANAFRONT_DATA, else /data/bananafront)
 const char* bf_data_dir(void);
-// Swap A/B and X/Y (ra_swap_ab.<system>): the RetroPad id the game gets for the pad's id
-int bf_swap_ab(int id);
+// Swap A and B, Swap X and Y (ra_swap_ab.<system>, ra_swap_xy.<system>; one row for both before BananaLinux #343, so
+// no ra_swap_xy line is ra_swap_ab's, as run-retroarch reads them): the two settings for the system
+void bf_pad_swaps(const char* data, const char* etc, const char* system, bool* ab, bool* xy);
+// the RetroPad buttons the game gets for the pad's (a bit per RETRO_DEVICE_ID_JOYPAD_*), A with B and X with Y swapped
+uint32_t bf_swap_pad(uint32_t buttons, bool ab, bool xy);
 // the left stick as the d-pad (#142, RetroArch's analog_dpad_mode "Left Analog"): the d-pad bits for a stick past half a tilt
 uint32_t bf_stick_dpad(int x, int y);
 

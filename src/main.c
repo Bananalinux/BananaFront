@@ -589,12 +589,13 @@ static void load_jobs(void)
         }
     }
     bf_input_set_job_mask(job_mask);
-    // ...Swap A/B and X/Y (ra_swap_ab.<system>), and the left stick as the d-pad on every system but N64 (#142)
-    char sw[16] = "";
-    const bool swap = bf_system_setting(DATA, ETC, "ra_swap_ab", A.system, sw, sizeof sw) && !strcmp(sw, "on");
+    // ...Swap A and B, Swap X and Y (ra_swap_ab.<system>, ra_swap_xy.<system>: apart since BananaLinux #343), and the
+    // left stick as the d-pad on every system but N64 (#142)
+    bool ab, xy;
+    bf_pad_swaps(DATA, ETC, A.system, &ab, &xy);
     const bool stick = A.system && *A.system && strcmp(A.system, "n64");
-    bf_input_set_pad(swap, stick);
-    if (swap || stick) bf_log("pad:%s%s", swap ? " A/B and X/Y swapped" : "", stick ? " left stick as d-pad" : "");
+    bf_input_set_pad(ab, xy, stick);
+    if (ab || xy || stick) bf_log("pad:%s%s%s", ab ? " A/B swapped" : "", xy ? " X/Y swapped" : "", stick ? " left stick as d-pad" : "");
 }
 
 // ---- signals -----------------------------------------------------------------------------------------------------

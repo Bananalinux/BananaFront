@@ -126,15 +126,38 @@ static void test_picture_size(void)
     rmdir(d);
 }
 
+// Swap A and B, Swap X and Y (BananaLinux #343: one row for both before): ra_swap_ab.<system>, ra_swap_xy.<system>;
+// no ra_swap_xy line (a card from before) is ra_swap_ab's
+static void test_pad_swaps(void)
+{
+    const char* d = "/tmp/bf-test-swap-data.conf";
+    const char* e = "/tmp/bf-test-swap-etc.conf";
+    FILE* o = fopen(d, "w");
+    fprintf(o, "ra_swap_ab.snes = on\nra_swap_xy.snes = off\nra_swap_ab.gba = on\nra_swap_xy.nes = on\n");
+    fclose(o);
+    o = fopen(e, "w");
+    fclose(o);
+    bool ab, xy;
+    bf_pad_swaps(d, e, "snes", &ab, &xy); CHECK(ab && !xy);    // the request: A/B alone
+    bf_pad_swaps(d, e, "gba", &ab, &xy);  CHECK(ab && xy);     // a card from before: both, as it was
+    bf_pad_swaps(d, e, "nes", &ab, &xy);  CHECK(!ab && xy);    // X/Y alone
+    bf_pad_swaps(d, e, "md", &ab, &xy);   CHECK(!ab && !xy);   // no lines: as printed
+    remove(d);
+    remove(e);
+}
+
 static void test_pad_maps(void)
 {
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_A) == RETRO_DEVICE_ID_JOYPAD_B);
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_B) == RETRO_DEVICE_ID_JOYPAD_A);
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_X) == RETRO_DEVICE_ID_JOYPAD_Y);
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_Y) == RETRO_DEVICE_ID_JOYPAD_X);
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_START) == RETRO_DEVICE_ID_JOYPAD_START);
-    CHECK(bf_swap_ab(RETRO_DEVICE_ID_JOYPAD_R2) == RETRO_DEVICE_ID_JOYPAD_R2);
-    CHECK(bf_swap_ab(-1) == -1);
+    const uint32_t A = 1u << RETRO_DEVICE_ID_JOYPAD_A, B = 1u << RETRO_DEVICE_ID_JOYPAD_B,
+        X = 1u << RETRO_DEVICE_ID_JOYPAD_X, Y = 1u << RETRO_DEVICE_ID_JOYPAD_Y,
+        S = 1u << RETRO_DEVICE_ID_JOYPAD_START, R2 = 1u << RETRO_DEVICE_ID_JOYPAD_R2;
+    CHECK(bf_swap_pad(A, true, true) == B);
+    CHECK(bf_swap_pad(B | Y, true, true) == (A | X));
+    CHECK(bf_swap_pad(A | X, true, false) == (B | X));         // A/B alone: X stays X
+    CHECK(bf_swap_pad(A | X, false, true) == (A | Y));         // X/Y alone: A stays A
+    CHECK(bf_swap_pad(A | B | X | Y, true, true) == (A | B | X | Y));
+    CHECK(bf_swap_pad(S | R2 | A, false, false) == (S | R2 | A));
+    CHECK(bf_swap_pad(S | R2, true, true) == (S | R2));
     CHECK(bf_stick_dpad(0, 0) == 0);
     CHECK(bf_stick_dpad(10000, -10000) == 0);  // inside half a tilt: nothing
     CHECK(bf_stick_dpad(32767, 0) == 1u << RETRO_DEVICE_ID_JOYPAD_RIGHT);
@@ -270,6 +293,7 @@ int main(void)
     test_system_setting();
     test_picture_size();
     test_pad_maps();
+    test_pad_swaps();
     test_state();
     test_resample();
     if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
