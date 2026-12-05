@@ -119,18 +119,48 @@ bool bf_system_setting(const char* data, const char* etc, const char* key, const
 }
 
 static const char* const SCALE_NAME[] = { "fit", "integer", "stretch" };
+static const char* const SHADER_NAME[] = { "off", "zfast-lcd", "zfast-crt", "sharp-bilinear" };
 
-static void scale_paths(const char* data, const char* system, char* file, size_t fn, char* key, size_t kn)
+const char* bf_shader_name(int v)
+{
+    return v >= 0 && v < 4 ? SHADER_NAME[v] : NULL;
+}
+
+// Quick settings' per-system file: <data>/picture.conf, "<prefix>.<system> = value" ("<prefix>" with no system)
+static void conf_paths(const char* data, const char* system, const char* prefix, char* file, size_t fn, char* key, size_t kn)
 {
     snprintf(file, fn, "%s/picture.conf", data);
-    if (system && *system) snprintf(key, kn, "scale.%s", system);
-    else snprintf(key, kn, "scale");
+    if (system && *system) snprintf(key, kn, "%s.%s", prefix, system);
+    else snprintf(key, kn, "%s", prefix);
+}
+
+// one key set, every other system's line kept: the file read, this key set, the whole written back atomically
+static bool conf_store(const char* data, const char* file, const char* key, const char* val)
+{
+    if (!bf_mkdirs(data)) return false;
+    bf_conf c = { 0 };
+    bf_conf_load(&c, file);
+    bf_conf_set(&c, key, val);
+    static const char comment[] =
+        "# BananaFront: Quick settings > Shader and Picture size, per system (shader.<system>, scale.<system>)\n";
+    size_t cap = sizeof comment, len = 0;  // (the comment line, then each line: key, " = ", value, newline)
+    for (int i = 0; i < c.n; i++) cap += strlen(c.v[i].key) + strlen(c.v[i].val) + 8;
+    char* out = malloc(cap);
+    bool ok = out != NULL;
+    if (ok) {
+        len += (size_t)snprintf(out + len, cap - len, "%s", comment);
+        for (int i = 0; i < c.n; i++) len += (size_t)snprintf(out + len, cap - len, "%s = %s\n", c.v[i].key, c.v[i].val);
+        ok = bf_write_file(file, out, len);
+    }
+    free(out);
+    bf_conf_free(&c);
+    return ok;
 }
 
 int bf_scale_load(const char* data, const char* system)
 {
     char f[1100], k[128], v[32];
-    scale_paths(data, system, f, sizeof f, k, sizeof k);
+    conf_paths(data, system, "scale", f, sizeof f, k, sizeof k);
     if (!bf_conf_file_get(f, k, v, sizeof v)) return -1;
     for (int i = 0; i < 3; i++) if (!strcmp(v, SCALE_NAME[i])) return i;
     return -1;
@@ -140,24 +170,26 @@ bool bf_scale_store(const char* data, const char* system, int scale)
 {
     if (scale < 0 || scale > 2) return false;
     char f[1100], k[128];
-    scale_paths(data, system, f, sizeof f, k, sizeof k);
-    if (!bf_mkdirs(data)) return false;
-    // (every other system's line kept: the file read, this key set, the whole written back atomically)
-    bf_conf c = { 0 };
-    bf_conf_load(&c, f);
-    bf_conf_set(&c, k, SCALE_NAME[scale]);
-    size_t cap = 128, len = 0;  // (the comment line, then each line: key, " = ", value, newline)
-    for (int i = 0; i < c.n; i++) cap += strlen(c.v[i].key) + strlen(c.v[i].val) + 8;
-    char* out = malloc(cap);
-    bool ok = out != NULL;
-    if (ok) {
-        len += (size_t)snprintf(out + len, cap - len, "# BananaFront: Quick settings > Picture size, per system (scale.<system>)\n");
-        for (int i = 0; i < c.n; i++) len += (size_t)snprintf(out + len, cap - len, "%s = %s\n", c.v[i].key, c.v[i].val);
-        ok = bf_write_file(f, out, len);
-    }
-    free(out);
-    bf_conf_free(&c);
-    return ok;
+    conf_paths(data, system, "scale", f, sizeof f, k, sizeof k);
+    return conf_store(data, f, k, SCALE_NAME[scale]);
+}
+
+int bf_shader_load(const char* data, const char* system)
+{
+    char f[1100], k[128], v[32];
+    conf_paths(data, system, "shader", f, sizeof f, k, sizeof k);
+    if (!bf_conf_file_get(f, k, v, sizeof v)) return -1;
+    for (int i = 0; i < 4; i++) if (!strcmp(v, SHADER_NAME[i])) return i;
+    return -1;
+}
+
+bool bf_shader_store(const char* data, const char* system, int shader)
+{
+    const char* name = bf_shader_name(shader);
+    if (!name) return false;
+    char f[1100], k[128];
+    conf_paths(data, system, "shader", f, sizeof f, k, sizeof k);
+    return conf_store(data, f, k, name);
 }
 
 const char* bf_data_dir(void)
