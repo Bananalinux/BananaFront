@@ -9,6 +9,8 @@
 // - up one step at once on a missed refresh (two at once for two in a second), and that clock is banned for a while
 //   that doubles each time it fails again (30 s, 60 s, ... BananaDS's escalating ban).
 // - Saves, the menu: the top clock for a moment (bf_cpugov_boost): a stall that isn't the clock's fault.
+// - Fast-forward: the top clock held for the whole session (bf_cpugov_ff_begin/end), the clock from before it back
+//   afterwards. A save/menu boost that is still running owns the clock until it expires, then returns to that clock.
 // - The clock found is kept in $BANANAFRONT_DATA/cpugov/<game>.khz and the next start begins there.
 // - On exit the governor, min and max from before are put back.
 #define _GNU_SOURCE
@@ -44,6 +46,8 @@ static struct {
     bool floor;  // floor mode: the system's governor (schedutil) kept, only scaling_min_freq raised (bf_cpugov_start_floor)
     int floor_top;
     double started;
+    bool ff;  // fast-forward: the top clock is held until bf_cpugov_ff_end
+    int ff_from;  // the clock to go back to (a running boost's own target, else the current one)
 } G;
 
 static bool rd(const char* f, char* out, size_t n)
@@ -186,7 +190,12 @@ void bf_cpugov_tick(void)
 {
     if (!G.on) return;
     const double t = bf_now_ms();
-    if (G.boost_from >= 0 && t >= G.boost_until) { set_clock(G.boost_from, "boost over"); G.boost_from = -1; }
+    if (G.boost_from >= 0 && t >= G.boost_until) {
+        // (fast-forward holds the top: don't step down when a boost ends during it)
+        if (G.ff) G.boost_from = -1;
+        else { set_clock(G.boost_from, "boost over"); G.boost_from = -1; }
+    }
+    if (G.ff) return;  // (no frames are reported while held: keep the top until ff ends)
     if (t < G.next_eval) return;
     G.next_eval = t + 1000;
     G.late_1s = 0;
@@ -208,9 +217,35 @@ void bf_cpugov_tick(void)
 void bf_cpugov_boost(int ms)
 {
     if (!G.on) return;
-    if (G.boost_from < 0) G.boost_from = G.cur;
+    // (during fast-forward the held top is not the clock to come back to: the boost returns to the pre-ff clock)
+    if (G.boost_from < 0) G.boost_from = G.ff ? G.ff_from : G.cur;
     G.boost_until = bf_now_ms() + ms;
     set_clock(G.floor ? G.floor_top : G.nf - 1, "boost");
+}
+
+void bf_cpugov_ff_begin(void)
+{
+    if (!G.on || G.ff) return;
+    // (a boost's own target is the stable clock under it, not the top it put up)
+    G.ff_from = G.boost_from >= 0 ? G.boost_from : G.cur;
+    G.ff = true;
+    set_clock(G.floor ? G.floor_top : G.nf - 1, "fast-forward");
+}
+
+void bf_cpugov_ff_end(void)
+{
+    if (!G.on || !G.ff) return;
+    G.ff = false;
+    // (a save/menu boost still running owns the clock until it expires, then returns to its own target - which the
+    //  boost above kept as the pre-ff clock; restoring now would make the held top look like that target)
+    if (G.boost_from < 0) set_clock(G.ff_from, "fast-forward off");
+    // (fresh evaluation: no frame was reported while held)
+    const double t = bf_now_ms();
+    G.nwin = 0;
+    G.win_p99 = 0;
+    G.late_1s = 0;
+    G.next_eval = t + 1000;
+    G.last_change = t;
 }
 
 unsigned bf_cpugov_mhz(void) { return G.on && G.cur >= 0 ? G.f[G.cur] / 1000 : 0; }
@@ -218,6 +253,10 @@ unsigned bf_cpugov_mhz(void) { return G.on && G.cur >= 0 ? G.f[G.cur] / 1000 : 0
 void bf_cpugov_stop(void)
 {
     if (!G.on) return;
+    if (G.ff) {  // (the held top is not this game's clock: remember where fast-forward started)
+        G.ff = false;
+        if (G.boost_from < 0) G.cur = G.ff_from;
+    }
     if (G.boost_from >= 0) G.cur = G.boost_from;
     if (G.floor) {
         bf_log("cpugov: clock floor ended at %u MHz, %ld changes, %ld late-frame steps", G.f[G.cur] / 1000, G.changes, G.lates);

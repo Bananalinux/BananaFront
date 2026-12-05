@@ -81,6 +81,16 @@ bf_paths g_paths;
 static volatile sig_atomic_t sig_quit, sig_state;
 static bool quit;
 static bool ff, ff_hold, paused;
+
+// every change of fast-forward goes through here, so cpugov hears the transition (never each frame)
+static void set_ff(bool on)
+{
+    if (ff == on) return;
+    ff = on;
+    if (on) bf_cpugov_ff_begin();
+    else bf_cpugov_ff_end();
+}
+
 static int slot;
 static uint32_t job_mask;
 static char jobs[16][12];   // RETRO_DEVICE_ID_JOYPAD_* -> job name (PR #151's ra_btn_*)
@@ -470,7 +480,7 @@ void bf_command(const char* line)
     else if (!strcmp(w, "LOAD_STATE_SLOT")) bf_state_load(atoi(arg));
     else if (!strcmp(w, "STATE_SLOT_PLUS")) { if (slot < 999) slot++; frontend_event(BF_EV_SLOT, slot); }
     else if (!strcmp(w, "STATE_SLOT_MINUS")) { if (slot > -1) slot--; frontend_event(BF_EV_SLOT, slot); }
-    else if (!strcmp(w, "FAST_FORWARD") || !strcmp(w, "FAST_FORWARD_HOLD")) ff = !ff;
+    else if (!strcmp(w, "FAST_FORWARD") || !strcmp(w, "FAST_FORWARD_HOLD")) set_ff(!ff);
     else if (!strcmp(w, "PAUSE_TOGGLE")) paused = !paused;
     else if (!strcmp(w, "MENU_TOGGLE")) frontend_menu();
     else if (!strcmp(w, "SCREENSHOT")) frontend_screenshot();
@@ -525,7 +535,7 @@ const char* bf_audio_device(void) { return A.audio_dev; }
 
 static void job(const char* j)
 {
-    if (!strcmp(j, "ff")) ff = !ff;
+    if (!strcmp(j, "ff")) set_ff(!ff);
     else if (!strcmp(j, "save")) bf_state_save(slot);
     else if (!strcmp(j, "load")) bf_state_load(slot);
     else if (!strcmp(j, "menu")) frontend_menu();
@@ -538,7 +548,7 @@ static bool hotkeys_on;
 static void on_button(int id, bool down, bool f)
 {
     if (!down) {
-        if (id == RETRO_DEVICE_ID_JOYPAD_R2 && ff_hold) { ff = false; ff_hold = false; }
+        if (id == RETRO_DEVICE_ID_JOYPAD_R2 && ff_hold) { set_ff(false); ff_hold = false; }
         return;
     }
     if (!f) {
@@ -552,7 +562,7 @@ static void on_button(int id, bool down, bool f)
     case RETRO_DEVICE_ID_JOYPAD_START: quit = true; break;
     case RETRO_DEVICE_ID_JOYPAD_R: bf_state_save(slot); break;
     case RETRO_DEVICE_ID_JOYPAD_L: bf_state_load(slot); break;
-    case RETRO_DEVICE_ID_JOYPAD_R2: ff = !ff; break;
+    case RETRO_DEVICE_ID_JOYPAD_R2: set_ff(!ff); break;
     case RETRO_DEVICE_ID_JOYPAD_X: frontend_menu(); break;
     case RETRO_DEVICE_ID_JOYPAD_Y: frontend_fps_toggle(); break;
     case RETRO_DEVICE_ID_JOYPAD_SELECT: frontend_screenshot(); break;
@@ -859,7 +869,7 @@ int main(int argc, char** argv)
             nrun = (int)acc;
             acc -= nrun;
         }
-        if (ff && ra_hardcore()) ff = false;  // (hardcore: no fast-forward)
+        if (ff && ra_hardcore()) set_ff(false);  // (hardcore: no fast-forward)
         bf_env_fastforward = ff;
         bf_audio_mute(ff);
         frame_new = frame_dupe = false;
@@ -933,6 +943,7 @@ int main(int argc, char** argv)
     // (the writes still on their threads finish first: up to 10 s, never cut short by our own exit)
     for (int i = 0; i < 1000 && __atomic_load_n(&writes_in_flight, __ATOMIC_ACQUIRE) > 0; i++) usleep(10000);
     frontend_quit();
+    set_ff(false);  // (a fast-forward held at quit lets the clock go before stop puts the old limits back)
     bf_cpugov_stop();
     bf_gpufloor_stop();
     bf_input_close();
