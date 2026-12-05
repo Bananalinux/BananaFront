@@ -24,6 +24,15 @@ static void put(const char* dir, const char* f, const char* v)
     fclose(o);
 }
 
+static unsigned getu(const char* dir, const char* f)
+{
+    char p[512], b[64] = "";
+    snprintf(p, sizeof p, "%s/%s", dir, f);
+    FILE* fp = fopen(p, "r");
+    if (fp) { if (!fgets(b, sizeof b, fp)) b[0] = 0; fclose(fp); }
+    return (unsigned)strtoul(b, NULL, 10);
+}
+
 // a second of frames: each one costs work_at_1992 * 1992 / clock (the A55 here scales about that way, or better)
 static void second(double work_at_1992)
 {
@@ -63,7 +72,38 @@ int main(void)
     second(5.0);
     second(5.0);
     CHECK(bf_cpugov_mhz() == settled);
+    // fast-forward: the top held for the session, and the clock from before it back (scaling_max_freq too)
+    const unsigned before_ff = bf_cpugov_mhz();
+    CHECK(getu(dir, "scaling_max_freq") == before_ff * 1000);
+    bf_cpugov_ff_begin();
+    CHECK(bf_cpugov_mhz() == 1992);
+    CHECK(getu(dir, "scaling_max_freq") == 1992000);
+    for (int i = 0; i < 300; i++) { now += 1000.0 / 60; bf_cpugov_tick(); }  // (no frames reported)
+    CHECK(bf_cpugov_mhz() == 1992);  // (no evaluation while held)
+    bf_cpugov_ff_end();
+    CHECK(bf_cpugov_mhz() == before_ff);
+    CHECK(getu(dir, "scaling_max_freq") == before_ff * 1000);
+    // a boost during fast-forward is not fought: it owns the clock, then returns to the pre-ff clock
+    bf_cpugov_ff_begin();
+    bf_cpugov_boost(1000);
+    CHECK(bf_cpugov_mhz() == 1992);
+    bf_cpugov_ff_end();
+    CHECK(bf_cpugov_mhz() == 1992);
+    for (int i = 0; i < 90; i++) { now += 1000.0 / 60; bf_cpugov_tick(); }
+    CHECK(bf_cpugov_mhz() == before_ff);
+    // a boost running when fast-forward starts returns to the pre-ff clock, not the held top
+    bf_cpugov_boost(1000);
+    CHECK(bf_cpugov_mhz() == 1992);
+    bf_cpugov_ff_begin();
+    for (int i = 0; i < 90; i++) { now += 1000.0 / 60; bf_cpugov_tick(); }
+    CHECK(bf_cpugov_mhz() == 1992);  // (the boost ended during ff: the hold keeps the top)
+    bf_cpugov_ff_end();
+    CHECK(bf_cpugov_mhz() == before_ff);
+    // a quit while held still puts the original limits back
+    bf_cpugov_ff_begin();
+    CHECK(bf_cpugov_mhz() == 1992);
     bf_cpugov_stop();
+    CHECK(getu(dir, "scaling_max_freq") == 1992000);
     char gov[64] = "";
     char p[512];
     snprintf(p, sizeof p, "%s/scaling_governor", dir);
@@ -87,6 +127,19 @@ int main(void)
     // a late frame: up one
     now += 1000; bf_cpugov_frame(20.0, true);
     CHECK(bf_cpugov_mhz() == 600);
+    // fast-forward: floor mode's top (1416, never the profile max) held as the floor, then the floor before it back
+    CHECK(getu(dir, "scaling_min_freq") == 600000);
+    bf_cpugov_ff_begin();
+    CHECK(bf_cpugov_mhz() == 1416);
+    CHECK(getu(dir, "scaling_min_freq") == 1416000);
+    for (int i = 0; i < 300; i++) { now += 1000.0 / 60; bf_cpugov_tick(); }
+    CHECK(bf_cpugov_mhz() == 1416);
+    bf_cpugov_ff_end();
+    CHECK(bf_cpugov_mhz() == 600);
+    CHECK(getu(dir, "scaling_min_freq") == 600000);
+    // a quit while held puts the floor from before back
+    bf_cpugov_ff_begin();
+    CHECK(getu(dir, "scaling_min_freq") == 1416000);
     bf_cpugov_stop();
     char mn[64] = "", mx[64] = "";
     snprintf(p, sizeof p, "%s/scaling_min_freq", dir);
