@@ -129,7 +129,7 @@ static size_t audio_batch_(const int16_t* data, size_t frames)
 void bf_audio_flush(void)
 {
     const double t0 = bf_now_ms();
-    if (!pcm || !acc_n) { acc_n = 0; return; }
+    if (!pcm) { acc_n = 0; return; }
     snd_pcm_sframes_t avail = snd_pcm_avail(pcm);
     if (avail < 0) {
         if (avail == -EPIPE) st.underruns++;
@@ -140,6 +140,17 @@ void bf_audio_flush(void)
         avail = snd_pcm_avail(pcm);
         if (avail < 0) { acc_n = 0; return; }
     }
+    // fast-forward (the core's sound dropped): keep the device fed at the rate it drains, with silence. A writer
+    // that stops for a buffer's worth is an underrun, and BlueALSA then drops the A2DP transport, so the sound is
+    // gone when fast-forward ends. Top up to the DRC's half-buffer fill: one bounded write a refresh, no burst.
+    if (muted) {
+        acc_n = 0;
+        if ((snd_pcm_uframes_t)avail > buf_frames / 2)
+            write_silence((snd_pcm_uframes_t)avail - buf_frames / 2);
+        audio_ms += bf_now_ms() - t0;
+        return;
+    }
+    if (!acc_n) return;
     // the ratio for the next frame's sound, from how full the device is before this frame's goes in
     const double fill = 1.0 - (double)avail / buf_frames;
     cur_ratio = bf_drc_ratio(base_ratio, fill, drc_delta);
