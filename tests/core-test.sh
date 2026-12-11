@@ -36,6 +36,20 @@ BANANAFRONT_DATA="$T/d" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null 
     --system gb --scale integer --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
     build/host/testcore.so "$T/game.tst" < /dev/null > /dev/null 2> "$T/err5"
 grep -q "picture size: integer (the launcher's)" "$T/err5" && echo "ok   a system with none saved keeps the launcher's" || { echo "FAIL launcher's picture size: $(grep -i 'picture size' "$T/err5")"; f=1; }
+# a vertical arcade game (FinalBurn Neo, MAME): SET_ROTATION answered and the 64x48 picture shown turned, 48x64,
+# its screenshot too; 0 leaves it as it is
+pngsize() { od -An -tu1 -j16 -N8 "$1" | awk '{ printf "%dx%d", $3 * 256 + $4, $7 * 256 + $8 }'; }
+for r in 1 0; do
+    mkfifo "$T/cmdr$r"
+    TESTCORE_ROTATION=$r ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null ./build/host/bananafront --saves "$T/s" \
+        --states "$T/st" --shots "$T/shr$r" --config "$T/c" build/host/testcore.so "$T/game.tst" < "$T/cmdr$r" > /dev/null 2> "$T/errr$r" &
+    exec 7> "$T/cmdr$r"; sleep 0.5; echo SCREENSHOT >&7; sleep 0.3; echo QUIT >&7; sleep 0.5; exec 7>&-; wait
+done
+grep -q "testcore: rotation = 1" "$T/errr1" && echo "ok   rotation answered" || { echo "FAIL rotation not answered"; f=1; }
+shown=$(grep -o "the last [0-9]*x[0-9]*" "$T/errr1"); shot=$(pngsize "$(ls "$T"/shr1/*.png 2>/dev/null | head -n 1)" 2>/dev/null)
+[ "$shown/$shot" = "the last 48x64/48x64" ] && echo "ok   a turned picture shown and saved turned" || { echo "FAIL turned picture: '$shown' '$shot'"; f=1; }
+shown=$(grep -o "the last [0-9]*x[0-9]*" "$T/errr0"); shot=$(pngsize "$(ls "$T"/shr0/*.png 2>/dev/null | head -n 1)" 2>/dev/null)
+[ "$shown/$shot" = "the last 64x48/64x48" ] && echo "ok   rotation 0 leaves the picture as it is" || { echo "FAIL rotation 0: '$shown' '$shot'"; f=1; }
 # a computer's core (VICE, Fuse): its keyboard callback taken and RETRO_DEVICE_KEYBOARD among the devices (the on-screen
 # keyboard's keys themselves: tests/test_input.c, and tests/keyboard-test.sh where /dev/uinput can be read)
 TESTCORE_KEYBOARD=1 ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANANAFRONT_NULL_HZ=0 ./build/host/bananafront \

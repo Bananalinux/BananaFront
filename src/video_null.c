@@ -81,7 +81,8 @@ uint32_t* bf_video_grab(int* w, int* h) { (void)w; (void)h; return NULL; }
 double bf_video_last_flip_ms(void) { return last_flip; }
 void bf_video_close(void)
 {
-    bf_log("video: %llu frames shown, picture hash %016llx", (unsigned long long)frames, (unsigned long long)hash);
+    bf_log("video: %llu frames shown, picture hash %016llx, the last %ux%u", (unsigned long long)frames,
+           (unsigned long long)hash, W, H);
     if (tfd >= 0) close(tfd);
     free(buf);
 }
