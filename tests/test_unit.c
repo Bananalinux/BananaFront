@@ -8,6 +8,7 @@
 
 #include "../src/bf.h"
 #include "../src/memmap.h"
+#include "../src/pixels.h"
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -284,6 +285,40 @@ static void test_vtotal_for_rate(void)
     CHECK(bf_vtotal_for_rate(0, 1344, 806, 50.0) == 0);        // no mode
 }
 
+// SET_ROTATION's quarter turns, counter-clockwise: a 3 x 2 picture (pixels numbered row by row, 1..6)
+//   1 2 3      1: 3 6    2: 6 5 4    3: 4 1
+//   4 5 6         2 5       3 2 1       5 2
+//                 1 4                   6 3
+static void test_rotate(void)
+{
+    const uint16_t src[2][4] = { { 1, 2, 3, 0xdead }, { 4, 5, 6, 0xdead } };  // (a pitch wider than the picture)
+    static const uint16_t want[4][6] = { { 1, 2, 3, 4, 5, 6 }, { 3, 6, 2, 5, 1, 4 }, { 6, 5, 4, 3, 2, 1 }, { 4, 1, 5, 2, 6, 3 } };
+    for (unsigned r = 0; r < 4; r++) {
+        unsigned ow, oh;
+        bf_rotate_size(3, 2, r, &ow, &oh);
+        CHECK(ow == (r & 1 ? 2u : 3u) && oh == (r & 1 ? 3u : 2u));
+        uint16_t d[6] = { 0 };
+        bf_rotate_copy(d, (int)(ow * 2), false, src, sizeof src[0], RETRO_PIXEL_FORMAT_RGB565, 3, 2, r);
+        CHECK(!memcmp(d, want[r], sizeof d));
+    }
+    // XRGB8888 in and out, a padded destination row; the rest of the row left alone
+    const uint32_t s32[2][3] = { { 0x10, 0x20, 0x30 }, { 0x40, 0x50, 0x60 } };
+    uint32_t d32[3][4];
+    memset(d32, 0x77, sizeof d32);
+    bf_rotate_copy(d32, sizeof d32[0], false, s32, sizeof s32[0], RETRO_PIXEL_FORMAT_XRGB8888, 3, 2, 1);
+    CHECK(d32[0][0] == 0xff000030u && d32[0][1] == 0xff000060u && d32[2][0] == 0xff000010u && d32[2][1] == 0xff000040u);
+    CHECK(d32[0][2] == 0x77777777u && d32[2][3] == 0x77777777u);
+    // 0RGB1555 into RGB565 (green widened, its low bit from its top) and RGB565 into XRGB8888, turned
+    const uint16_t s1555[1][2] = { { 0x7fff, 0x001f } };  // white, blue
+    uint16_t d565[2];
+    bf_rotate_copy(d565, 2, false, s1555, sizeof s1555[0], RETRO_PIXEL_FORMAT_0RGB1555, 2, 1, 3);
+    CHECK(d565[0] == 0xffff && d565[1] == 0x001f);
+    const uint16_t s565[1][2] = { { 0xf800, 0x07e0 } };  // red, green
+    uint32_t dx[2];
+    bf_rotate_copy(dx, 4, true, s565, sizeof s565[0], RETRO_PIXEL_FORMAT_RGB565, 2, 1, 1);
+    CHECK(dx[0] == 0xff00ff00u && dx[1] == 0xffff0000u);
+}
+
 int main(void)
 {
     test_memmap();
@@ -292,6 +327,7 @@ int main(void)
     test_conf();
     test_system_setting();
     test_picture_size();
+    test_rotate();
     test_pad_maps();
     test_pad_swaps();
     test_state();

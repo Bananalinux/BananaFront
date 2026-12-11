@@ -45,6 +45,7 @@
 #include "frontend.h"
 #include "input.h"
 #include "memmap.h"
+#include "pixels.h"
 #include "ra.h"
 
 __attribute__((weak)) bool bf_menu_run_pending(void) { return false; }
@@ -192,7 +193,8 @@ static int direct_on = -1;
 bool bf_direct_framebuffer(struct retro_framebuffer* fb)
 {
     if (direct_on < 0) direct_on = !getenv("BANANAFRONT_DIRECT") || atoi(getenv("BANANAFRONT_DIRECT"));
-    if (!direct_on || bf_video_wants_xrgb() || g_core.fmt == RETRO_PIXEL_FORMAT_0RGB1555) return false;
+    // (a turned picture is copied turned: nothing can be drawn in place)
+    if (!direct_on || bf_video_wants_xrgb() || g_core.fmt == RETRO_PIXEL_FORMAT_0RGB1555 || g_core.rotation) return false;
     int pitch = 0;
     void* p = bf_video_begin(fb->width, fb->height, g_core.fmt, g_core.av.geometry.aspect_ratio, &pitch);
     if (!p) return false;
@@ -226,6 +228,17 @@ static void video_frame_(const void* data, unsigned w, unsigned h, size_t pitch)
     int dp = 0;
     const bool x8 = g_core.fmt == RETRO_PIXEL_FORMAT_XRGB8888 || bf_video_wants_xrgb();
     const int fmt = x8 ? RETRO_PIXEL_FORMAT_XRGB8888 : RETRO_PIXEL_FORMAT_RGB565;
+    if (g_core.rotation) {
+        // a vertical arcade game (FinalBurn Neo, MAME) draws its picture on its side and asks for it turned: it's
+        // copied turned (the aspect the core gives is already the turned picture's: libretro's geometry)
+        unsigned ow, oh;
+        bf_rotate_size(w, h, g_core.rotation, &ow, &oh);
+        uint8_t* dst = bf_video_begin(ow, oh, fmt, aspect, &dp);
+        if (!dst) return;
+        bf_rotate_copy(dst, dp, x8, data, pitch, g_core.fmt, w, h, g_core.rotation);
+        frame_new = true;
+        return;
+    }
     uint8_t* dst = bf_video_begin(w, h, fmt, aspect, &dp);
     if (!dst) return;
     const uint8_t* src = data;
@@ -282,6 +295,15 @@ uint32_t* bf_frame_rgb(unsigned* w, unsigned* h)
     }
     *w = last.w;
     *h = last.h;
+    if (g_core.rotation) {  // as it was shown
+        uint32_t* t = malloc((size_t)last.w * last.h * 4);
+        if (!t) { free(o); return NULL; }
+        bf_rotate_size(last.w, last.h, g_core.rotation, w, h);
+        bf_rotate_copy(t, (int)(*w * 4), true, o, (size_t)last.w * 4, RETRO_PIXEL_FORMAT_XRGB8888, last.w, last.h,
+                       g_core.rotation);
+        free(o);
+        o = t;
+    }
     return o;
 }
 
