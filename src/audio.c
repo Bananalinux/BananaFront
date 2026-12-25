@@ -129,7 +129,7 @@ static size_t audio_batch_(const int16_t* data, size_t frames)
 void bf_audio_flush(void)
 {
     const double t0 = bf_now_ms();
-    if (!pcm) { acc_n = 0; return; }
+    if (!pcm || (!muted && !acc_n)) { acc_n = 0; return; }
     snd_pcm_sframes_t avail = snd_pcm_avail(pcm);
     if (avail < 0) {
         if (avail == -EPIPE) st.underruns++;
@@ -150,7 +150,6 @@ void bf_audio_flush(void)
         audio_ms += bf_now_ms() - t0;
         return;
     }
-    if (!acc_n) return;
     // the ratio for the next frame's sound, from how full the device is before this frame's goes in
     const double fill = 1.0 - (double)avail / buf_frames;
     cur_ratio = bf_drc_ratio(base_ratio, fill, drc_delta);

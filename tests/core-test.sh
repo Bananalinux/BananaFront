@@ -74,4 +74,19 @@ TESTCORE_KEYBOARD=1 ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANA
 grep -q "testcore: keyboard_callback = 1" "$T/err6" && grep -q "testcore: keyboard_capability = 1" "$T/err6" &&
     echo "ok   a computer core's keyboard: callback taken, RETRO_DEVICE_KEYBOARD offered" ||
     { echo "FAIL keyboard: $(grep 'testcore: keyboard' "$T/err6")"; f=1; }
+# fast-forward holds the clock's floor up (cpugov.c), but not while the game is paused; back up after
+mkdir -p "$T/cpu"; echo "408000 816000 1416000 1992000" > "$T/cpu/scaling_available_frequencies"
+echo schedutil > "$T/cpu/scaling_governor"; echo 408000 > "$T/cpu/scaling_min_freq"; echo 1992000 > "$T/cpu/scaling_max_freq"
+mkfifo "$T/cmdf"
+BANANAFRONT_CPUFREQ_DIR="$T/cpu" BANANAFRONT_DATA="$T/df" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null \
+    ./build/host/bananafront --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" \
+    build/host/testcore.so "$T/game.tst" < "$T/cmdf" > /dev/null 2> "$T/errf" &
+exec 7> "$T/cmdf"; sleep 0.7; seen=""
+for c in FAST_FORWARD PAUSE_TOGGLE PAUSE_TOGGLE FAST_FORWARD; do
+    echo $c >&7; sleep 0.5
+    [ "$(cat "$T/cpu/scaling_min_freq")" -ge 1416000 ] && seen="$seen high" || seen="$seen low"
+done
+echo QUIT >&7; sleep 0.5; exec 7>&-; wait
+[ "$seen" = " high low high low" ] && echo "ok   fast-forward's clock let go in a pause" ||
+    { echo "FAIL fast-forward's clock:$seen (high low high low)"; grep -i cpugov "$T/errf"; f=1; }
 exit $f

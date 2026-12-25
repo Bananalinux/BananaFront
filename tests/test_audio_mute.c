@@ -73,6 +73,14 @@ int main(void)
     bf_audio_flush();
     CHECK(fake_alsa_written_frames() == now);
 
+    // a core that stops sending sound at normal speed: the device left alone, no underrun counted a refresh
+    bf_audio_get_stats(&st, true);
+    fake_alsa_xrun();
+    bf_audio_flush();
+    bf_audio_get_stats(&st, false);
+    CHECK(st.underruns == 0);
+    CHECK(fake_alsa_written_frames() == now);
+
     bf_audio_close();
     if (fails) { fprintf(stderr, "%d failed\n", fails); return 1; }
     printf("all audio mute tests passed\n");
