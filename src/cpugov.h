@@ -7,5 +7,7 @@ bool bf_cpugov_start_floor(double refresh_hz);               // floor mode: sche
 void bf_cpugov_frame(double work_ms, bool late);            // each refresh's work, and whether it missed the refresh
 void bf_cpugov_tick(void);                                  // once a loop: step-down decisions once a second
 void bf_cpugov_boost(int ms);
+void bf_cpugov_ff_begin(void);                              // fast-forward: hold the top clock for the session
+void bf_cpugov_ff_end(void);                                // ...and go back to the clock from before it
 unsigned bf_cpugov_mhz(void);                               // the clock it set (0: off)
 void bf_cpugov_stop(void);
