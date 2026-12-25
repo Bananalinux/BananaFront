@@ -7,7 +7,7 @@ BOARD ?= rgds-plus
 VERSION := $(shell git describe --always --dirty 2>/dev/null || echo dev)
 
 SRC_COMMON := src/main.c src/core.c src/util.c src/resample.c src/statefile.c src/unzip.c src/memmap.c src/input.c \
-	src/frontend.c src/cpugov.c src/gpufloor.c src/archive.c src/ra.c src/menu.c src/menu_host.c src/lang.c src/third_party/bcomp/bcomp.c
+	src/frontend.c src/cpugov.c src/gpufloor.c src/archive.c src/ra.c src/menu.c src/menu_host.c src/lang.c src/pixels.c src/third_party/bcomp/bcomp.c
 SRC_DEVICE := $(SRC_COMMON) src/kms.c src/shader.c src/audio.c
 SRC_HOST := $(SRC_COMMON) src/video_null.c src/audio_null.c
 WARN := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation
@@ -50,10 +50,10 @@ build/host/bananafront: $(SRC_HOST) src/*.h Makefile build/host/librc.a
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -Isrc -I$(RC)/include -std=gnu11 $(WARN) $(MENU_WARN) $(DEFS) -o $@ $(SRC_HOST) \
 		build/host/librc.a -lz -lm -ldl -lpthread
 
-build/host/test_unit: tests/test_unit.c tests/stub_core.c src/util.c src/resample.c src/statefile.c src/memmap.c src/*.h
+build/host/test_unit: tests/test_unit.c tests/stub_core.c src/util.c src/resample.c src/statefile.c src/memmap.c src/pixels.c src/*.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) $(DEFS) -Isrc -o $@ tests/test_unit.c \
-		tests/stub_core.c src/util.c src/resample.c src/statefile.c src/memmap.c -lz -lm
+		tests/stub_core.c src/util.c src/resample.c src/statefile.c src/memmap.c src/pixels.c -lz -lm
 build/host/testcore.so: tests/testcore.c src/libretro.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -shared -fPIC -o $@ tests/testcore.c

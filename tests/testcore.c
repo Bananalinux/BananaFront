@@ -117,6 +117,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info* g)
     }
     if (getenv("TESTCORE_LATE_MAPS")) maps_late = 1;
     else send_maps();
+    // TESTCORE_ROTATION: a vertical arcade game's picture, drawn on its side (FinalBurn Neo, MAME)
+    if (getenv("TESTCORE_ROTATION")) {
+        unsigned r = (unsigned)atoi(getenv("TESTCORE_ROTATION"));
+        fprintf(stderr, "testcore: rotation = %d\n", env(RETRO_ENVIRONMENT_SET_ROTATION, &r));
+    }
     return true;
 }
 RETRO_API bool retro_load_game_special(unsigned t, const struct retro_game_info* g, size_t n) { (void)t; (void)g; (void)n; return false; }
