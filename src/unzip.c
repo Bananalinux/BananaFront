@@ -40,16 +40,23 @@ void* bf_unzip_first(const char* zip, const char* exts, char* name, size_t name_
     if (eocd < 0) { free(z); return NULL; }
     uint32_t cd = g32(z + eocd + 16), count = g16(z + eocd + 10);
     void* out = NULL;
-    for (uint32_t k = 0, at = cd; k < count && at + 46 <= n && g32(z + at) == 0x02014b50; k++) {
+    // Offsets come from the file, so every sum is worked out in 64 bits and checked against its size before it is
+    // read: in 32 bits a directory or local-header offset near 4 GiB wrapped past the checks and read outside the
+    // file, a name longer than what was left of the file was copied from past its end, and a member with an empty
+    // name read nm[-1] (crafted or truncated zips).
+    uint64_t at = cd;
+    for (uint32_t k = 0; k < count && at + 46 <= n && g32(z + at) == 0x02014b50; k++) {
         uint16_t method = g16(z + at + 10), nlen = g16(z + at + 28), xlen = g16(z + at + 30), clen = g16(z + at + 32);
         uint32_t csize = g32(z + at + 20), usize = g32(z + at + 24), loc = g32(z + at + 42);
+        if (at + 46 + nlen > n) break;
         char nm[512];
         snprintf(nm, sizeof nm, "%.*s", nlen < 511 ? nlen : 511, (const char*)z + at + 46);
-        at += 46 + nlen + xlen + clen;
-        if (!usize || nm[strlen(nm) - 1] == '/' || !ext_ok(nm, exts)) continue;
-        if (loc + 30 > n || g32(z + loc) != 0x04034b50) break;
-        const uint8_t* data = z + loc + 30 + g16(z + loc + 26) + g16(z + loc + 28);
-        if (data + csize > z + n) break;
+        at += 46 + (uint64_t)nlen + xlen + clen;
+        if (!usize || !nm[0] || nm[strlen(nm) - 1] == '/' || !ext_ok(nm, exts)) continue;
+        if ((uint64_t)loc + 30 > n || g32(z + loc) != 0x04034b50) break;
+        uint64_t doff = (uint64_t)loc + 30 + g16(z + loc + 26) + g16(z + loc + 28);
+        if (doff + csize > n) break;
+        const uint8_t* data = z + doff;
         uint8_t* o = malloc(usize);
         if (!o) break;
         if (method == 0 && csize == usize) memcpy(o, data, usize);
