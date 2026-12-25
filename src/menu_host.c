@@ -196,7 +196,7 @@ static void opt_set(void* ctx, int i, int v)
         return;
     }
     if (v <= 0) bf_video_shader_off();
-    else bf_video_shader(bf_shader_name(v & 3));
+    else if (!bf_video_shader(bf_shader_name(v & 3))) return;  // (none here: no shader files, no GL. Nothing to keep)
     if (!bf_shader_store(bf_data_dir(), sys, v & 3)) bf_log("menu: couldn't keep the shader in %s", bf_data_dir());
 }
 

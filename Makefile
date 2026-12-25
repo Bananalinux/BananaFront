@@ -92,10 +92,16 @@ build/host/test_cpugov: tests/test_cpugov.c src/cpugov.c src/cpugov.h
 build/host/test_menu_accent: tests/test_menu_accent.c src/menu.c src/lang.c src/*.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) $(DEFS) -Isrc -o $@ tests/test_menu_accent.c src/lang.c -lm -lpthread
-test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/test_menu_accent build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input build/host/test_audio_mute
+# Quick settings' shader row (menu_host.c built into the test; only the functions it calls are linked)
+build/host/test_menu_shader: tests/test_menu_shader.c src/menu_host.c src/util.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -std=gnu11 -ffunction-sections -fdata-sections $(WARN) $(MENU_WARN) $(DEFS) -Isrc -o $@ \
+		tests/test_menu_shader.c src/util.c -Wl,--gc-sections -lz -lm
+test: build/host/test_menu_shader build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/test_menu_accent build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input build/host/test_audio_mute
 	./build/host/test_unit
 	./build/host/test_input
 	./build/host/test_menu_accent
+	./build/host/test_menu_shader
 	./build/host/test_cpugov
 	./build/host/test_gpufloor
 	./build/host/test_audio_mute
