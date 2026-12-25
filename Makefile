@@ -61,6 +61,12 @@ build/host/test_gpufloor: tests/test_gpufloor.c src/gpufloor.c src/gpufloor.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_gpufloor.c src/gpufloor.c
 
+# audio.c's fast-forward mute path, against a ring buffer the test drains (no ALSA device on the host)
+build/host/test_audio_mute: tests/test_audio_mute.c tests/fake_alsa.c tests/fake_alsa/alsa/asoundlib.h src/audio.c src/util.c src/resample.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(DEFS) -Itests/fake_alsa -Isrc -o $@ \
+		tests/test_audio_mute.c tests/fake_alsa.c src/audio.c src/util.c src/resample.c -lm -lpthread
+
 # the in-game menu's text with a Korean game name (BananaLinux #349); the fonts from BananaLinux's ui/assets/rnds/fonts
 # ($(BANANA_RNDS_FONTS), else a BananaLinux clone beside this one or the installed ones; skipped without them)
 build/host/test_menu_cjk: tests/test_menu_cjk.c src/menu.c src/lang.c src/*.h
@@ -82,11 +88,12 @@ build/host/vkbd_tap: tests/vkbd_tap.c
 build/host/test_cpugov: tests/test_cpugov.c src/cpugov.c src/cpugov.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_cpugov.c src/cpugov.c
-test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input
+test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input build/host/test_audio_mute
 	./build/host/test_unit
 	./build/host/test_input
 	./build/host/test_cpugov
 	./build/host/test_gpufloor
+	./build/host/test_audio_mute
 	ASAN_OPTIONS=detect_leaks=0 BANANA_RNDS_FONTS=$(BANANA_RNDS_FONTS) ./build/host/test_menu_cjk; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 	tests/core-test.sh
 	tests/keyboard-test.sh; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
