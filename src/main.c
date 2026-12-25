@@ -700,7 +700,16 @@ int main(int argc, char** argv)
     }
     bf_video_opts vo = { .screen = A.screen, .top_conn = top ? top : "DSI-2", .scale = A.scale };
     if (!bf_video_open(&vo)) { sram_save(true); bf_core_close(); return 1; }
-    if (A.shader && *A.shader) bf_video_shader(A.shader);
+    // the shader Quick settings last gave this system (#359: kept per system, any game of it), over the launcher's
+    // --shader (Settings > Other systems > Shader's default, passed there); none saved: the launcher's. A saved "off"
+    // keeps the shader off for that system even when the launcher names one.
+    {
+        const int s = bf_shader_load(bf_data_dir(), A.system);
+        const char* name = s >= 0 ? bf_shader_name(s) : A.shader;
+        if (name && *name && strcmp(name, "off")) bf_video_shader(name);
+        bf_log("shader: %s (%s%s)", name && *name ? name : "off", s >= 0 ? "Quick settings, " : "the launcher's",
+               s >= 0 ? (A.system && *A.system ? A.system : "no system") : "");
+    }
     // a 50 Hz game: the panel at its rate (BANANAFRONT_MATCH_RATE=1, the launcher's per-system setting), one frame per
     // refresh instead of time-paced frames with a repeated refresh in every six
     if (getenv("BANANAFRONT_MATCH_RATE") && atoi(getenv("BANANAFRONT_MATCH_RATE"))) bf_video_match_rate(bf_core_fps());

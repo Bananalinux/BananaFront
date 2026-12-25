@@ -126,6 +126,52 @@ static void test_picture_size(void)
     rmdir(d);
 }
 
+// #359: Quick settings > Shader kept per system, read back at the next start (any game of that system); the same
+// picture.conf also holds the picture size
+static void test_shader_choice(void)
+{
+    char d[] = "/tmp/bf-test-shader.XXXXXX";
+    CHECK(mkdtemp(d) != NULL);
+    char sub[64];
+    snprintf(sub, sizeof sub, "%s/new", d);                       // (a data folder not made yet)
+    CHECK(bf_shader_load(sub, "gba") == -1);                      // no file: the launcher's --shader stands
+    CHECK(bf_shader_store(sub, "gba", 1));                        // Fast LCD on a GBA game
+    CHECK(bf_shader_load(sub, "gba") == 1);                       // the next start, this game or another GBA one
+    CHECK(bf_shader_load(sub, "snes") == -1);                     // another system keeps the launcher's
+    CHECK(bf_scale_store(sub, "gba", 0));                         // picture size and shader share the file
+    CHECK(bf_shader_load(sub, "gba") == 1);                       // (the size's save keeps the shader's line)
+    CHECK(bf_scale_load(sub, "gba") == 0);
+    CHECK(bf_shader_store(sub, "snes", 2));                       // Fast CRT
+    CHECK(bf_shader_load(sub, "gba") == 1);                       // (one system's save keeps the other's)
+    CHECK(bf_shader_load(sub, "snes") == 2);
+    CHECK(bf_shader_store(sub, "gba", 0));                        // Off: kept too, not "none saved"
+    CHECK(bf_shader_load(sub, "gba") == 0);
+    CHECK(bf_scale_load(sub, "gba") == 0);
+    CHECK(bf_shader_store(sub, "", 3));                           // no --system: a key of its own
+    CHECK(bf_shader_load(sub, NULL) == 3);
+    CHECK(bf_shader_load(sub, "gba") == 0);
+    CHECK(!bf_shader_store(sub, "gba", 4));                       // not a shader: the old value kept
+    CHECK(!bf_shader_store(sub, "gba", -1));
+    CHECK(bf_shader_load(sub, "gba") == 0);
+    CHECKS(bf_shader_name(0), "off");
+    CHECKS(bf_shader_name(1), "zfast-lcd");
+    CHECKS(bf_shader_name(3), "sharp-bilinear");
+    CHECK(bf_shader_name(4) == NULL);
+    char p[96], v[32] = "";
+    snprintf(p, sizeof p, "%s/picture.conf", sub);
+    CHECK(bf_conf_file_get(p, "shader.gba", v, sizeof v)); CHECKS(v, "off");
+    CHECK(bf_conf_file_get(p, "shader.snes", v, sizeof v)); CHECKS(v, "zfast-crt");
+    CHECK(bf_conf_file_get(p, "shader", v, sizeof v)); CHECKS(v, "sharp-bilinear");
+    FILE* o = fopen(p, "w");                                      // hand-edited: an unknown shader is none saved
+    fprintf(o, "shader.gba = rainbow\nscale.gba = integer\n");
+    fclose(o);
+    CHECK(bf_shader_load(sub, "gba") == -1);
+    CHECK(bf_scale_load(sub, "gba") == 1);                        // (the picture size beside it still reads)
+    unlink(p);
+    rmdir(sub);
+    rmdir(d);
+}
+
 // Swap A and B, Swap X and Y (BananaLinux #343: one row for both before): ra_swap_ab.<system>, ra_swap_xy.<system>;
 // no ra_swap_xy line (a card from before) is ra_swap_ab's
 static void test_pad_swaps(void)
@@ -292,6 +338,7 @@ int main(void)
     test_conf();
     test_system_setting();
     test_picture_size();
+    test_shader_choice();
     test_pad_maps();
     test_pad_swaps();
     test_state();

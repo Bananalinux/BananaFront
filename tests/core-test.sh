@@ -36,6 +36,22 @@ BANANAFRONT_DATA="$T/d" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null 
     --system gb --scale integer --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
     build/host/testcore.so "$T/game.tst" < /dev/null > /dev/null 2> "$T/err5"
 grep -q "picture size: integer (the launcher's)" "$T/err5" && echo "ok   a system with none saved keeps the launcher's" || { echo "FAIL launcher's picture size: $(grep -i 'picture size' "$T/err5")"; f=1; }
+# #359: Quick settings > Shader is kept per system in the same picture.conf, and the next start uses it over the
+# launcher's --shader (Settings > Other systems > Shader's default); a saved "off" keeps the shader off for that
+# system, another system keeps the launcher's
+printf 'shader.gba = zfast-lcd\nshader.snes = off\nscale.gba = integer\n' > "$T/d/picture.conf"
+BANANAFRONT_DATA="$T/d" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANANAFRONT_NULL_HZ=0 ./build/host/bananafront \
+    --system gba --shader sharp-bilinear --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
+    build/host/testcore.so "$T/game.tst" < /dev/null > /dev/null 2> "$T/err7"
+grep -q "shader: zfast-lcd (Quick settings, gba)" "$T/err7" && echo "ok   the saved shader used at the next start" || { echo "FAIL saved shader: $(grep -i 'shader:' "$T/err7")"; f=1; }
+BANANAFRONT_DATA="$T/d" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANANAFRONT_NULL_HZ=0 ./build/host/bananafront \
+    --system snes --shader sharp-bilinear --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
+    build/host/testcore.so "$T/game.tst" < /dev/null > /dev/null 2> "$T/err8"
+grep -q "shader: off (Quick settings, snes)" "$T/err8" && echo "ok   a saved Off keeps the shader off" || { echo "FAIL saved shader Off: $(grep -i 'shader:' "$T/err8")"; f=1; }
+BANANAFRONT_DATA="$T/d" ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANANAFRONT_NULL_HZ=0 ./build/host/bananafront \
+    --system gb --shader sharp-bilinear --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
+    build/host/testcore.so "$T/game.tst" < /dev/null > /dev/null 2> "$T/err9"
+grep -q "shader: sharp-bilinear (the launcher's)" "$T/err9" && echo "ok   a system with no shader saved keeps the launcher's" || { echo "FAIL launcher's shader: $(grep -i 'shader:' "$T/err9")"; f=1; }
 # a computer's core (VICE, Fuse): its keyboard callback taken and RETRO_DEVICE_KEYBOARD among the devices (the on-screen
 # keyboard's keys themselves: tests/test_input.c, and tests/keyboard-test.sh where /dev/uinput can be read)
 TESTCORE_KEYBOARD=1 ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANANAFRONT_NULL_HZ=0 ./build/host/bananafront \

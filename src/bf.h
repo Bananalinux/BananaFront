@@ -33,6 +33,13 @@ bool bf_system_setting(const char* data, const char* etc, const char* key, const
 // of those), the launcher's --scale stands. store: false on an error or a value out of range, the old file kept.
 int bf_scale_load(const char* data, const char* system);
 bool bf_scale_store(const char* data, const char* system, int scale);
+// Quick settings > Shader, kept per system (#359) in the same file: "shader.<system> = off|zfast-lcd|zfast-crt|
+// sharp-bilinear" ("shader" with no system). 0 off, 1 zfast-lcd, 2 zfast-crt, 3 sharp-bilinear; load: -1 none saved
+// (or not one of those), the launcher's --shader (Settings > Other systems > Shader) stands. store: false on an error
+// or a value out of range, the old file kept.
+const char* bf_shader_name(int v);  // a value's shader name, NULL out of range
+int bf_shader_load(const char* data, const char* system);
+bool bf_shader_store(const char* data, const char* system, int shader);
 // BananaFront's own folder ($BANANAFRONT_DATA, else /data/bananafront)
 const char* bf_data_dir(void);
 // Swap A and B, Swap X and Y (ra_swap_ab.<system>, ra_swap_xy.<system>; one row for both before BananaLinux #343, so
