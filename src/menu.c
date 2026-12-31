@@ -46,6 +46,13 @@
 #include "third_party/stb/stb_image.h"
 #include "lang.h"
 #include "menu.h"
+#ifdef BF_FLIP
+#include "audio.h"  /* the volume: BananaFront's own on the Flip (audio.h) */
+#include "flipsys.h"  /* the backlight and the bar's file */
+#define OSD_FILE BF_OSD_FILE
+#else
+#define OSD_FILE "/run/banana/osd"
+#endif
 #include "ra.h"
 
 static bmenu_host H;
@@ -452,6 +459,9 @@ static void bl_set_pm(int i, int pm) {
     FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%d\n", v); fclose(f); }
 }
 static int volume_get(void) {         /* -1: the script gave no level (the refresh then keeps what is shown) */
+#ifdef BF_FLIP
+    return bf_audio_volume();
+#endif
     FILE *p = popen("/usr/libexec/banana/volume get 2>/dev/null", "r"); if (!p) return -1;
     int v = -1; if (fscanf(p, "%d", &v) != 1) v = -1;
     pclose(p);
@@ -459,6 +469,9 @@ static int volume_get(void) {         /* -1: the script gave no level (the refre
 }
 static int bl_base[2] = { -1, -1 }, bl_base_avg = 80;   /* the levels when the settings opened, and their middle in % */
 static int brightness_get(void) {
+#ifdef BF_FLIP
+    return bl_base_avg = bf_flip_brightness();   /* one PWM backlight, BananaFront's level (flipsys.c) */
+#endif
     int n = 0, sum = 0;
     for (int i = 0; i < 2; i++) { bl_base[i] = bl_pm(i); if (bl_base[i] > 0) { sum += bl_base[i]; n++; } }
     bl_base_avg = n ? (sum / n + 5) / 10 : 80;
@@ -477,6 +490,9 @@ static void *worker(void *a) {       /* the volume script and the saved brightne
         int v = w_vol, b = w_bri, r = w_read; w_vol = w_bri = -1; w_read = 0;
         pthread_mutex_unlock(&wm);
         char cmd[96];
+#ifdef BF_FLIP
+        if (v >= 0) { bf_audio_volume_set(v); v = -1; }
+#endif
         if (v >= 0) {
             snprintf(cmd, sizeof cmd, "/usr/libexec/banana/volume set %d >/dev/null 2>&1", v); if (system(cmd)) {}
             if (system("killall -HUP bananad >/dev/null 2>&1")) {}   /* it stores the level across reboots */
@@ -498,6 +514,9 @@ static void want_ex(int v, int b, int r) {
 }
 static void want(int v, int b) { if (v >= 0) vol_set_at = now_ms(); want_ex(v, b, 0); }
 static void backlight(int pct) {     /* at once, both panels moved by the row's step from where they were; saved at close */
+#ifdef BF_FLIP
+    bf_flip_brightness_set(pct); return;   /* (saved by flipsys.c itself) */
+#endif
     int d = (pct - bl_base_avg) * 10;
     for (int i = 0; i < 2; i++) {
         if (bl_base[i] <= 0) continue;
@@ -515,6 +534,9 @@ static int bri_set(int v) {          /* 1 if it changed */
 /* the brightness changed in this menu, into /data/banana/backlight ("<top> <bottom>" in thousandths, bananad's file)
  * as the menu closes, on this thread: a quit from the menu follows at once */
 static void bri_save_now(void) {
+#ifdef BF_FLIP
+    bri_changed = 0; return;            /* (flipsys.c saved it as it was set) */
+#endif
     if (!bri_changed) return;
     bri_changed = 0;
     int t = bl_pm(0), u = bl_pm(1);
@@ -840,16 +862,32 @@ static void make_keys(void) {
     if (H.hotkey) while (nkeys < NKEYS && H.hotkey(H.ctx, nkeys, &KEYS[nkeys].keys, &KEYS[nkeys].what)) nkeys++;
 }
 
+/* the battery at the header's right end on one screen (the Flip: the top panel and its status bar aren't drawn, and
+ * nothing showed the level in a game, a tester, 2026-12-30), as the status bar draws it. Returns where it starts */
+static int header_battery(canvas *c, int xr) {
+    int chg = 0, pct = H.battery ? H.battery(H.ctx, &chg) : -1;
+    if (pct < 0) return xr;
+    uint32_t col = pct <= 15 && !chg ? C_REDL : C_LIGHT;
+    int bw = S(26), bh = S(14), by = S(21), bx = xr - bw - S(3);
+    fill(c, bx, by, bx + bw, by + bh, col, 1.0f);
+    fill(c, bx + S(2), by + S(2), bx + bw - S(2), by + bh - S(2), C_DARK, 1.0f);
+    fill(c, bx + bw, by + S(4), bx + bw + S(3), by + bh - S(4), col, 1.0f);
+    int lv = (bw - S(6)) * (pct > 100 ? 100 : pct) / 100;
+    fill(c, bx + S(3), by + S(3), bx + S(3) + lv, by + bh - S(3), col, 1.0f);
+    char b[16]; snprintf(b, sizeof b, chg ? "+%d%%" : "%d%%", pct);
+    text_raw(c, &F_MED, b, bx - S(8), S(18), S(18), col, 0, 2);
+    return bx - S(8) - (int)text_w(&F_MED, b, S(18), 99);
+}
 static void draw_header(canvas *c, const char *h, const char *sub, int sub_page) {
-    int x = S(20);
+    int x = S(20), xr = single ? header_battery(c, c->w - S(20)) - S(18) : c->w - S(20);
     if (sub_page) { keycap(c, x, S(16), S(26), "B"); R_HEAD_B = (rect){ x - S(6), S(8), x + S(34), S(50) }; x += S(38); }
     else R_HEAD_B = (rect){ 0, 0, 0, 0 };
     text(c, &F_MED, h, x, S(16), S(22), C_LIGHT, 0, 0);
     float hw = text_w(&F_MED, h, S(22), 99), sw = sub && *sub ? text_w(&F_REG, sub, S(16), 99) : 0;
     if (sw > S(300)) sw = S(300);
-    int lx0 = x + (int)hw + S(14), lx1 = c->w - S(20) - (sw > 0 ? (int)sw + S(14) : 0);
+    int lx0 = x + (int)hw + S(14), lx1 = xr - (sw > 0 ? (int)sw + S(14) : 0);
     if (lx1 > lx0) fill(c, lx0, S(27), lx1, S(30), C_LINE, 1.0f);
-    if (sub && *sub) { mq_pick = 1; text(c, &F_REG, sub, c->w - S(20), S(19), S(16), C_GREY, S(300), 2); mq_pick = 0; }
+    if (sub && *sub) { mq_pick = 1; text(c, &F_REG, sub, xr, S(19), S(16), C_GREY, S(300), 2); mq_pick = 0; }
 }
 static void bar(canvas *c, int x, int y, int v, int sel) {      /* 10 segments, the theme's progress look */
     for (int k = 0; k < 10; k++) fill(c, x + k * S(15), y, x + k * S(15) + S(11), y + S(20), k < (v + 5) / 10 ? (sel ? C_ONSEL : C_CYAN) : (sel ? 0xc9921f : C_LINE), 1.0f);
@@ -1512,12 +1550,12 @@ static void ov_osd(long long t) {
     if (t < osd_check) return;
     osd_check = t + 100;
     struct stat st;
-    if (stat("/run/banana/osd", &st)) return;
+    if (stat(OSD_FILE, &st)) return;
     long long mt = (long long)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;
     if (mt == osd_mt) return;
     osd_mt = mt;
     if (time(0) - st.st_mtim.tv_sec > 2) return;
-    FILE *f = fopen("/run/banana/osd", "r");
+    FILE *f = fopen(OSD_FILE, "r");
     if (!f) return;
     char what[32]; int pct;
     if (fscanf(f, "%31s %d", what, &pct) == 2 && pct >= 0) {

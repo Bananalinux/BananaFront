@@ -44,4 +44,14 @@ TESTCORE_KEYBOARD=1 ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null BANA
 grep -q "testcore: keyboard_callback = 1" "$T/err6" && grep -q "testcore: keyboard_capability = 1" "$T/err6" &&
     echo "ok   a computer core's keyboard: callback taken, RETRO_DEVICE_KEYBOARD offered" ||
     { echo "FAIL keyboard: $(grep 'testcore: keyboard' "$T/err6")"; f=1; }
+# a zipped game for a core that opens it itself (gpSP): unpacked into BANANAFRONT_ROM_CACHE when it's set, not /tmp,
+# which is memory (on the Miyoo Mini Flip the 8 MB copy beside the menu got the menu killed, 2026-12-21); gone after
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED).write(sys.argv[2], "game.tst")' \
+    "$T/game.zip" "$T/game.tst"
+TESTCORE_FULLPATH=1 BANANAFRONT_ROM_CACHE=$T/rc ASAN_OPTIONS=detect_leaks=0 BANANAFRONT_INPUT=/dev/null ./build/host/bananafront \
+    --saves "$T/s" --states "$T/st" --shots "$T/sh" --config "$T/c" --frames 5 \
+    build/host/testcore.so "$T/game.zip" < /dev/null > /dev/null 2> "$T/err7"
+grep -q "testcore: path = $T/rc/bananafront-[0-9]*-game.tst (there)" "$T/err7" && [ -z "$(ls -A "$T/rc")" ] &&
+    echo "ok   a zipped game unpacked into BANANAFRONT_ROM_CACHE for the core, removed after" ||
+    { echo "FAIL zip copy: $(grep 'testcore: path' "$T/err7") left: $(ls -A "$T/rc" 2>&1)"; f=1; }
 exit $f

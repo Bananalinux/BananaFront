@@ -4,7 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BF_AUDIO_RATE 48000
+#ifndef BF_AUDIO_RATE
+#define BF_AUDIO_RATE 48000  // (the Flip's build: 32000, audio_miao.c)
+#endif
 
 typedef struct {
     unsigned underruns;
@@ -24,4 +26,8 @@ void bf_audio_flush(void);  // once per refresh, after the core's frames: their 
 void bf_audio_pause(bool on);
 void bf_audio_raw(const int16_t* data, size_t frames);
 double bf_audio_ms_take(void);  // ms spent in the audio path since the last call
+// the Flip's volume (audio_miao.c only): BananaOS's 0-100 level, kept in <data>/volume. No system service can set it
+// there: MI AO's level belongs to the program that opened the device, so the volume keys and the menu set it here
+int bf_audio_volume(void);
+void bf_audio_volume_set(int level);
 void bf_audio_close(void);

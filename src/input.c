@@ -16,6 +16,10 @@
 
 #include "bf.h"
 #include "input.h"
+#ifdef BF_FLIP
+#include "audio.h"  // (the volume keys)
+#include "flipsys.h"
+#endif
 
 #define MAXDEV 16
 typedef struct {
@@ -201,6 +205,22 @@ static void kb_release_all(void)
 
 static int map_key(int code)
 {
+#ifdef BF_FLIP
+    // the Miyoo Mini Flip's gpio-keys send keyboard codes (BananaLinux research/miyoo-mini-flip/BUTTONS.md; the
+    // kernel's pin labels for A/Y and the shoulders are wrong, the codes are right)
+    switch (code) {
+    case KEY_SPACE: return RETRO_DEVICE_ID_JOYPAD_A;
+    case KEY_LEFTCTRL: return RETRO_DEVICE_ID_JOYPAD_B;
+    case KEY_LEFTSHIFT: return RETRO_DEVICE_ID_JOYPAD_X;
+    case KEY_LEFTALT: return RETRO_DEVICE_ID_JOYPAD_Y;
+    case KEY_E: return RETRO_DEVICE_ID_JOYPAD_L;
+    case KEY_T: return RETRO_DEVICE_ID_JOYPAD_R;
+    case KEY_TAB: return RETRO_DEVICE_ID_JOYPAD_L2;
+    case KEY_BACKSPACE: return RETRO_DEVICE_ID_JOYPAD_R2;
+    case KEY_RIGHTCTRL: return RETRO_DEVICE_ID_JOYPAD_SELECT;
+    default: break;  // (START, the d-pad: the same codes as below)
+    }
+#endif
     switch (code) {
     case BTN_EAST: case KEY_X: return RETRO_DEVICE_ID_JOYPAD_A;
     case BTN_SOUTH: case KEY_Z: return RETRO_DEVICE_ID_JOYPAD_B;
@@ -221,7 +241,11 @@ static int map_key(int code)
     default: return -1;
     }
 }
+#ifdef BF_FLIP
+static bool is_hotkey(int code) { return code == KEY_ESC; }  // (the Flip's MENU button)
+#else
 static bool is_hotkey(int code) { return code == BTN_MODE || code == KEY_F1; }
+#endif
 
 // a device opened (fd, its name and key/axis bits): kept as a pad or keyboard, else closed (tests: a pipe for its fd)
 static void add_dev(int fd, const char* name, const unsigned long* keys, const unsigned long* abs)
@@ -331,6 +355,20 @@ static void set_button(int id, bool down)
 
 static void key_event(const dev_t_* d, int code, int value)
 {
+#ifdef BF_FLIP
+    // the Flip's volume keys alone set the volume, in the game and in the menu (audio.h: no system service can), and
+    // repeat while held; with MENU held they go on as hotkeys
+    if ((code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN) && !hotkey_down && !d->onscreen) {
+        static double vol_at;  // (the driver repeats every ~33 ms: a step at most every 120 ms, 0-100 in about 2.4 s)
+        const double now = bf_now_ms();
+        if (value == 1 || (value == 2 && now - vol_at >= 120)) {
+            vol_at = now;
+            bf_audio_volume_set(bf_audio_volume() + (code == KEY_VOLUMEUP ? 5 : -5));
+            bf_flip_osd("volume", bf_audio_volume());  // (the bar: flipsys.h)
+        }
+        return;
+    }
+#endif
     if (value == 2) return;  // (autorepeat)
     // the on-screen keyboard types for the game: its F1 is the C64's F1, not the menu, its Return no START and its
     // letters no pad buttons (X, A, Q... are on a keyboard's pad keys); with the menu open, nothing

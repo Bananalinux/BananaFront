@@ -38,6 +38,48 @@ $(OUT)/bananafront: $(SRC_DEVICE) src/*.h Makefile $(OUT)/librc.a
 	@mv -f $@.new $@  # (whole: a test copying it meanwhile never gets half a program)
 	@ls -la $@
 
+# the Miyoo Mini Flip (SigmaStar SSD202D, 2 x Cortex-A7, 32-bit; GBA first): fbdev.c and audio_miao.c in place of KMS
+# and ALSA, the Flip's key map (BF_FLIP), sound at 32 kHz. Its own toolchain (BananaLinux research/miyoo-mini-flip/
+# toolchain: arm-banana-linux-gnueabihf, glibc 2.28 for the stock 4.9 kernel) on PATH, and a static zlib in FLIP_ZLIB
+# (the device has none): make flip
+FLIP_CC ?= arm-banana-linux-gnueabihf-gcc
+FLIP_AR ?= arm-banana-linux-gnueabihf-ar
+FLIP_CFLAGS ?= -O2 -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard
+FLIP_ZLIB ?= $(HOME)/flip-tc/zlib
+SRC_FLIP := $(SRC_COMMON) src/fbdev.c src/audio_miao.c src/flipsys.c
+flip: build/flip/bananafront
+build/flip/rc/%.o: $(RC)/src/%.c
+	@mkdir -p $(dir $@)
+	$(FLIP_CC) $(FLIP_CFLAGS) $(RC_FLAGS) -c -o $@ $<
+build/flip/librc.a: $(patsubst $(RC)/src/%.c,build/flip/rc/%.o,$(RC_SRC))
+	$(FLIP_AR) rcs $@ $^
+build/flip/bananafront: $(SRC_FLIP) src/*.h Makefile build/flip/librc.a
+	@mkdir -p build/flip
+	$(FLIP_CC) $(FLIP_CFLAGS) -DBF_FLIP -DBF_AUDIO_RATE=32000 -I$(FLIP_ZLIB)/include -Isrc -I$(RC)/include -std=gnu11 $(WARN) \
+		$(MENU_WARN) $(DEFS) -o $@.new $(SRC_FLIP) build/flip/librc.a -L$(FLIP_ZLIB)/lib -Wl,-Bstatic -lz -Wl,-Bdynamic \
+		-lm -ldl -lpthread -static-libgcc
+	@mv -f $@.new $@
+	@ls -la $@
+# fbdev.c's drawing checked pixel by pixel under qemu-arm (no device): make flip-test [FLIP_TEST_BORDER=<752x560 png>]
+# (the border checks want one; the pictures as the player sees them go to build/flip/test-out)
+FLIP_TEST_BORDER ?=
+build/flip/test_fbdev: tests/test_fbdev.c src/fbdev.c src/*.h Makefile
+	@mkdir -p build/flip
+	$(FLIP_CC) $(FLIP_CFLAGS) -DBF_FLIP -Isrc -std=gnu11 $(WARN) -Wno-unused-function -static -o $@ tests/test_fbdev.c -lm -lpthread
+flip-test: build/flip/test_fbdev
+	@mkdir -p build/flip/test-out
+	qemu-arm -cpu cortex-a7 build/flip/test_fbdev $(FLIP_TEST_BORDER) build/flip/test-out
+# the same checks on the PC without qemu (WSL 1 can't run it): the NEON through SIMDe's portable C, from a checkout of
+# github.com/simd-everywhere/simde (SIMDE=; header only). On the device: copy build/flip/test_fbdev over and run it
+SIMDE ?= $(HOME)/flip-src/simde
+build/host/test_fbdev: tests/test_fbdev.c src/fbdev.c src/*.h tests/neon-host/arm_neon.h Makefile
+	@mkdir -p build/host
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -DBF_FLIP -Itests/neon-host -I$(SIMDE) -Isrc -std=gnu11 $(WARN) \
+		-Wno-unused-function -o $@ tests/test_fbdev.c -lm -lpthread
+flip-test-host: build/host/test_fbdev
+	@mkdir -p build/host/test-out
+	./build/host/test_fbdev $(FLIP_TEST_BORDER) build/host/test-out
+
 HOSTCC ?= cc
 host: build/host/bananafront
 build/host/rc/%.o: $(RC)/src/%.c
@@ -67,12 +109,28 @@ build/host/test_menu_cjk: tests/test_menu_cjk.c src/menu.c src/lang.c src/*.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) -Isrc -o $@ tests/test_menu_cjk.c src/lang.c -lm -lpthread
 BANANA_RNDS_FONTS ?= $(firstword $(wildcard $(HOME)/BananaLinux/ui/assets/rnds/fonts) /usr/share/banana/rnds/fonts)
+# the in-game menu on one screen (the Flip): the battery at its header's right end; fonts as test_menu_cjk
+build/host/test_menu_battery: tests/test_menu_battery.c src/menu.c src/lang.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(MENU_WARN) -Isrc -o $@ tests/test_menu_battery.c src/lang.c -lm -lpthread
 
 # keyboards in input.c: the on-screen keyboard to a computer core's keyboard only (a pipe for the device)
 build/host/test_input: tests/test_input.c src/input.c src/util.c tests/stub_core.c src/*.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(DEFS) -Isrc -o $@ tests/test_input.c src/util.c \
 		tests/stub_core.c -lz -lm
+
+# the Flip's buttons in input.c (BF_FLIP): MENU tap, MENU + Volume, Volume alone (a pipe for the device)
+build/host/test_input_flip: tests/test_input_flip.c src/input.c src/util.c tests/stub_core.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(DEFS) -DBF_FLIP -Isrc -o $@ tests/test_input_flip.c \
+		src/util.c tests/stub_core.c -lz -lm
+
+# the Flip's sound (audio_miao.c) against stand-ins for MI AO: in at -60 dB and up, down before it stops, 0 is silence
+build/host/test_audio_miao: tests/test_audio_miao.c src/audio_miao.c src/resample.c src/util.c tests/stub_core.c src/*.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 $(WARN) $(DEFS) -DBF_FLIP -DBF_AUDIO_RATE=32000 -Isrc -o $@ \
+		tests/test_audio_miao.c src/resample.c src/util.c tests/stub_core.c -lz -lm -ldl
 
 # banana-ui's on-screen keyboard on /dev/uinput (tests/keyboard-test.sh)
 build/host/vkbd_tap: tests/vkbd_tap.c
@@ -82,12 +140,15 @@ build/host/vkbd_tap: tests/vkbd_tap.c
 build/host/test_cpugov: tests/test_cpugov.c src/cpugov.c src/cpugov.h
 	@mkdir -p build/host
 	$(HOSTCC) -O1 -g -fsanitize=address,undefined -std=gnu11 -Isrc -o $@ tests/test_cpugov.c src/cpugov.c
-test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input
+test: build/host/test_unit build/host/test_cpugov build/host/test_gpufloor build/host/test_menu_cjk build/host/bananafront build/host/testcore.so build/host/vkbd_tap build/host/test_input build/host/test_audio_miao build/host/test_menu_battery
 	./build/host/test_unit
 	./build/host/test_input
+	./build/host/test_audio_miao
 	./build/host/test_cpugov
 	./build/host/test_gpufloor
 	ASAN_OPTIONS=detect_leaks=0 BANANA_RNDS_FONTS=$(BANANA_RNDS_FONTS) ./build/host/test_menu_cjk; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
+	@mkdir -p build/host/test-out
+	ASAN_OPTIONS=detect_leaks=0 BANANA_RNDS_FONTS=$(BANANA_RNDS_FONTS) ./build/host/test_menu_battery; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 	tests/core-test.sh
 	tests/keyboard-test.sh; r=$$?; [ $$r = 0 ] || [ $$r = 77 ]
 
@@ -97,4 +158,4 @@ sync-common:
 
 clean:
 	rm -rf build
-.PHONY: all device host test clean sync-common
+.PHONY: all device flip flip-test flip-test-host host test clean sync-common

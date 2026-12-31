@@ -66,6 +66,25 @@ static void wr(const char* f, const char* v)
 }
 static void wru(const char* f, unsigned v) { char b[32]; snprintf(b, sizeof b, "%u", v); wr(f, b); }
 
+// The game's load at the top clock, the floor put back after (bf_cpugov_load_boost(true), load, (false)). On the Flip
+// the userspace governor holds the clock at scaling_setspeed, the lowest, and only a raised scaling_min_freq lifts it:
+// a game started at 400 MHz (unzipping an 8 MB ROM: 4.7-6.9 s to start, PHASE2). Before the governor starts.
+static char load_old_min[32];
+void bf_cpugov_load_boost(bool on)
+{
+    char top[32];
+    if (on) {
+        if (!rd("scaling_min_freq", load_old_min, sizeof load_old_min) || !rd("scaling_max_freq", top, sizeof top)) {
+            load_old_min[0] = 0;
+            return;
+        }
+        wr("scaling_min_freq", top);
+    } else if (load_old_min[0]) {
+        wr("scaling_min_freq", load_old_min);
+        load_old_min[0] = 0;
+    }
+}
+
 static void set_clock(int i, const char* why)
 {
     if (i < 0) i = 0;

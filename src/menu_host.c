@@ -32,6 +32,20 @@ static int grab_top(void* ctx, uint32_t* dst, int pitch, int w, int h) { (void)c
 
 static int map_key(int code)
 {
+#ifdef BF_FLIP
+    // the Miyoo Mini Flip's keyboard codes (input.c's map): its ENTER is START and its BACKSPACE R2, not A and B
+    switch (code) {
+    case KEY_SPACE: return BM_A;
+    case KEY_LEFTCTRL: return BM_B;
+    case KEY_LEFTALT: return BM_Y;
+    case KEY_LEFTSHIFT: return BM_X;
+    case KEY_E: return BM_L;
+    case KEY_T: return BM_R;
+    case KEY_ENTER: return BM_START;
+    case KEY_BACKSPACE: return -1;
+    default: break;  // (the d-pad and MENU: the codes below)
+    }
+#endif
     switch (code) {
     case BTN_EAST: case KEY_ENTER: return BM_A;
     case BTN_SOUTH: case KEY_BACKSPACE: return BM_B;
@@ -85,20 +99,24 @@ static int battery(void* ctx, int* charging)
 {
     (void)ctx;
     *charging = 0;
-    DIR* d = opendir("/sys/class/power_supply");
+    // (BANANA_POWER_SUPPLY: the Flip's, flipd's files in power_supply's layout: its kernel has no driver for the AXP223,
+    // so /sys/class/power_supply has no battery there, and the menu showed none)
+    const char* dir = getenv("BANANA_POWER_SUPPLY");
+    if (!dir || !*dir) dir = "/sys/class/power_supply";
+    DIR* d = opendir(dir);
     if (!d) return -1;
     struct dirent* e;
     int pct = -1;
     while ((e = readdir(d)) && pct < 0) {
         char p[300], v[32] = "";
-        snprintf(p, sizeof p, "/sys/class/power_supply/%s/type", e->d_name);
+        snprintf(p, sizeof p, "%s/%s/type", dir, e->d_name);
         FILE* f = fopen(p, "r");
         if (!f) continue;
         if (fgets(v, sizeof v, f) && !strncmp(v, "Battery", 7)) {
-            snprintf(p, sizeof p, "/sys/class/power_supply/%s/capacity", e->d_name);
+            snprintf(p, sizeof p, "%s/%s/capacity", dir, e->d_name);
             FILE* c = fopen(p, "r");
             if (c) { if (fscanf(c, "%d", &pct) != 1) pct = -1; fclose(c); }
-            snprintf(p, sizeof p, "/sys/class/power_supply/%s/status", e->d_name);
+            snprintf(p, sizeof p, "%s/%s/status", dir, e->d_name);
             FILE* s = fopen(p, "r");
             char st[32] = "";
             if (s) { if (fgets(st, sizeof st, s)) *charging = !strncmp(st, "Charging", 8) || !strncmp(st, "Full", 4); fclose(s); }

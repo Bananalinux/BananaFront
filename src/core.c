@@ -370,8 +370,11 @@ bool bf_core_load_game(const char* rom)
     void* d = NULL;
     char member[512];
     size_t n = 0;
+    const double t0 = bf_now_ms();  // (the log splits a slow start: the unzip, the copy for the core, the core's load)
+    double t_unzip = 0, t_copy = 0;
     if (zip && !ext_in(rom, exts)) {
         d = bf_unzip_first(rom, exts, member, sizeof member, &n);
+        t_unzip = bf_now_ms() - t0;
         if (!d && bf_unzip_method >= 0) {
             bf_log("archive: %s's member is compressed with zip method %d (not stored/deflate): 7zz unpacks it", rom, bf_unzip_method);
             if (!bf_7z_extract(rom, exts, unpacked, sizeof unpacked)) return false;
@@ -383,14 +386,18 @@ bool bf_core_load_game(const char* rom)
     }
     if (d) {
         // the first member with an extension the core takes, as RetroArch picks it
-        bf_log("content: %s from the zip (%zu bytes)", member, n);
         if (g_core.sys.need_fullpath) {
-            // (RetroArch's cache_directory is /tmp too)
+            // (RetroArch's cache_directory is /tmp too.) In BANANAFRONT_ROM_CACHE when it's set, the 7z archives'
+            // folder: /tmp is memory, and on the Miyoo Mini Flip (100 MB) a GBA game's 8-32 MB there left the menu
+            // too little and the kernel killed it mid-game (2026-12-21); its launcher points this at the card
             const char* slash = strrchr(member, '/');
-            snprintf(tmp_rom, sizeof tmp_rom, "/tmp/bananafront-%d-%s", (int)getpid(), slash ? slash + 1 : member);
+            const char* cd = getenv("BANANAFRONT_ROM_CACHE");
+            if (!cd || !*cd || !bf_mkdirs(cd)) cd = "/tmp";
+            snprintf(tmp_rom, sizeof tmp_rom, "%s/bananafront-%d-%s", cd, (int)getpid(), slash ? slash + 1 : member);
             if (!bf_write_file(tmp_rom, d, n)) { free(d); bf_log("can't unpack to %s", tmp_rom); return false; }
             free(d);
             snprintf(g_core.rom_path, sizeof g_core.rom_path, "%s", tmp_rom);
+            t_copy = bf_now_ms() - t0 - t_unzip;
         } else {
             g_core.rom_data = d;
             g_core.rom_size = n;
@@ -402,6 +409,9 @@ bool bf_core_load_game(const char* rom)
             if (ds) *ds = 0;
             snprintf(g_core.rom_path, sizeof g_core.rom_path, "%s/%s", dir, slash ? slash + 1 : member);
         }
+        bf_log("content: %s from the zip (%zu bytes; unzipped in %.0f ms%s)", member, n, t_unzip,
+               t_copy > 0 ? ", copied for the core" : "");
+        if (t_copy > 0) bf_log("content: the copy for the core took %.0f ms", t_copy);
     } else if (!g_core.sys.need_fullpath) {
         g_core.rom_data = bf_read_file(g_core.rom_path, &g_core.rom_size);
         if (!g_core.rom_data) { bf_log("can't read %s", g_core.rom_path); return false; }
@@ -409,7 +419,9 @@ bool bf_core_load_game(const char* rom)
     gi.path = g_core.rom_path;
     gi.data = g_core.rom_data;
     gi.size = g_core.rom_size;
+    const double t_core = bf_now_ms();
     if (!g_core.load_game(&gi)) { bf_log("the core didn't load %s", rom); return false; }
+    bf_log("content: the core's load took %.0f ms", bf_now_ms() - t_core);
     g_core.get_system_av_info(&g_core.av);
     for (unsigned p = 0; p < 4; p++) g_core.set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
     bf_log("game: %ux%u (max %ux%u, aspect %.3f), %.3f fps, %.0f Hz sound, pixel format %d", g_core.av.geometry.base_width,

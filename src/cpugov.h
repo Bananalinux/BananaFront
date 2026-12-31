@@ -9,3 +9,4 @@ void bf_cpugov_tick(void);                                  // once a loop: step
 void bf_cpugov_boost(int ms);
 unsigned bf_cpugov_mhz(void);                               // the clock it set (0: off)
 void bf_cpugov_stop(void);
+void bf_cpugov_load_boost(bool on);                         // the game's load at the top clock (before start)

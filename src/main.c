@@ -39,6 +39,9 @@
 #include <zlib.h>
 
 #include "audio.h"
+#ifdef BF_FLIP
+#include "flipsys.h"
+#endif
 #include "cpugov.h"
 #include "gpufloor.h"
 #include "bf.h"
@@ -559,6 +562,13 @@ static void on_button(int id, bool down, bool f)
     case RETRO_DEVICE_ID_JOYPAD_UP: if (slot < 999) slot++; frontend_event(BF_EV_SLOT, slot); break;
     case RETRO_DEVICE_ID_JOYPAD_DOWN: if (slot > 0) slot--; frontend_event(BF_EV_SLOT, slot); break;
     case BF_HK_ALONE: frontend_menu(); break;  // F pressed and let go alone: the menu, as in BananaDS
+#ifdef BF_FLIP
+    case BF_HK_VOLUP:  // MENU + Volume: the brightness, in steps of 5 % (flipsys.c), with the bar
+    case BF_HK_VOLDOWN:
+        bf_flip_brightness_set(bf_flip_brightness() + (id == BF_HK_VOLUP ? 5 : -5));
+        bf_flip_osd("brightness", bf_flip_brightness());
+        break;
+#endif
     default: break;
     }
 }
@@ -575,7 +585,12 @@ static void load_jobs(void)
     static const struct { const char* key; int id; const char* def; } B[] = {
         { "ra_btn_l2", RETRO_DEVICE_ID_JOYPAD_L2, "game" }, { "ra_btn_r2", RETRO_DEVICE_ID_JOYPAD_R2, "game" },
         { "ra_btn_l3", RETRO_DEVICE_ID_JOYPAD_L3, "game" }, { "ra_btn_r3", RETRO_DEVICE_ID_JOYPAD_R3, "game" } };
-    static const char* const DATA = "/data/banana/settings.conf", * const ETC = "/etc/banana/settings.conf";
+    // (BANANA_ROOT: the data partition somewhere else than /data, as BananaLinux's launchers take it: the tests' cards
+    // and the Miyoo Mini Flip's test bench)
+    static const char* const ETC = "/etc/banana/settings.conf";
+    char DATA[512];
+    const char* root = getenv("BANANA_ROOT");
+    snprintf(DATA, sizeof DATA, "%s/banana/settings.conf", root && *root ? root : "/data");
     for (unsigned i = 0; i < 4; i++) {
         char v[32] = "";
         if (!bf_system_setting(DATA, ETC, B[i].key, A.system, v, sizeof v))
@@ -683,7 +698,15 @@ int main(int argc, char** argv)
     bf_mkdirs(g_paths.save_dir);
     bf_core_options_load(A.config, g_paths.game);
     const double t_core = bf_now_ms();
+#ifdef BF_FLIP
+    bf_flip_brightness_restore();  // (no system service restores it yet: flipsys.h)
+    bf_cpugov_load_boost(true);  // (the Flip starts a game at its lowest clock: cpugov.c)
+    const bool loaded = bf_core_load_game(A.rom);
+    bf_cpugov_load_boost(false);
+    if (!loaded) { bf_core_close(); return 1; }
+#else
     if (!bf_core_load_game(A.rom)) { bf_core_close(); return 1; }
+#endif
     const double t_game = bf_now_ms();
     bf_mmap_refresh();
     sram_load();

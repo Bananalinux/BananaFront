@@ -32,6 +32,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info* i)
     i->library_name = "TestCore";
     i->library_version = "1";
     i->valid_extensions = "tst";
+    i->need_fullpath = getenv("TESTCORE_FULLPATH") != NULL;  // (a core that opens the game itself, gpSP)
 }
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info* i)
 {
@@ -97,7 +98,11 @@ RETRO_API void retro_cheat_reset(void) {}
 RETRO_API void retro_cheat_set(unsigned i, bool e, const char* c) { (void)i; (void)e; (void)c; }
 RETRO_API bool retro_load_game(const struct retro_game_info* g)
 {
-    (void)g;
+    if (getenv("TESTCORE_FULLPATH")) {  // where the game is, and whether it's there
+        FILE* gf = g && g->path ? fopen(g->path, "rb") : NULL;
+        fprintf(stderr, "testcore: path = %s (%s)\n", g && g->path ? g->path : "", gf ? "there" : "missing");
+        if (gf) fclose(gf);
+    }
     enum retro_pixel_format f = RETRO_PIXEL_FORMAT_RGB565;
     fprintf(stderr, "testcore: pixel_format = %d\n", env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &f));
     bool b = false;
