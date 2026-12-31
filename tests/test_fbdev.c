@@ -141,22 +141,22 @@ int main(int argc, char** argv)
     F.w = W; F.h = H; F.stride = STRIDE; F.fd = 99;  // (no device: the page memory is ours)
     F.map = calloc((size_t)STRIDE * H * NPAGE, 4);
 
-    // the GBA, NEON 3x at the top, centred across
+    // the GBA, NEON 3x, centred (no border: centred up and down too)
     reset();
     picture(240, 160, RETRO_PIXEL_FORMAT_RGB565);
     draw_game(0, 1);
-    check_page("GBA 240x160 RGB565 3x (NEON)", 1, 16, 0, 3, NULL, NULL);
-    CHECK(seen(1, 0, 0) == 0xFF000000u && near(seen(1, 16, 0), src_px(0, 0)), "GBA: the game's top-left corner is at (16,0) on screen");
+    check_page("GBA 240x160 RGB565 3x (NEON)", 1, 16, (H - 480) / 2, 3, NULL, NULL);
+    CHECK(seen(1, 0, 0) == 0xFF000000u && near(seen(1, 16, (H - 480) / 2), src_px(0, 0)), "GBA: the game's top-left corner is at (16,40) on screen");
 
     reset();
     picture(256, 224, RETRO_PIXEL_FORMAT_RGB565);
     draw_game(0, 2);
-    check_page("256x224 RGB565 2x (C)", 2, (W - 512) / 2, 0, 2, NULL, NULL);
+    check_page("256x224 RGB565 2x (C)", 2, (W - 512) / 2, (H - 448) / 2, 2, NULL, NULL);
 
     reset();
     picture(160, 144, RETRO_PIXEL_FORMAT_XRGB8888);
     draw_game(0, 0);
-    check_page("160x144 XRGB8888 3x (C)", 0, (W - 480) / 2, 0, 3, NULL, NULL);
+    check_page("160x144 XRGB8888 3x (C)", 0, (W - 480) / 2, (H - 432) / 2, 3, NULL, NULL);
 
     // the menu's canvas
     {

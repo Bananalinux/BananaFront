@@ -145,7 +145,8 @@ static inline uint32_t px565(uint16_t c)
 }
 
 // where a w x h picture goes: its whole-number scale, and its top-left corner: in the border's hole when there is
-// one (centred in it), else at the top of the panel, centred across (the rows below are the border's)
+// one (centred in it), else centred on the panel (a system with no border of its own sat at the top with black
+// below, 2026-12-31)
 static int place(unsigned w, unsigned h, int* ox, int* oy)
 {
     // (fit and stretch are whole multiples too, until the 2D engine's filtered scale is in)
@@ -155,7 +156,7 @@ static int place(unsigned w, unsigned h, int* ox, int* oy)
     int s = sx < sy ? sx : sy;
     if (s < 1) s = 1;
     *ox = (hole ? F.fixed[0] : 0) + (aw - (int)w * s) / 2;
-    *oy = hole ? F.fixed[1] + (ah - (int)h * s) / 2 : 0;
+    *oy = (hole ? F.fixed[1] : 0) + (ah - (int)h * s) / 2;
     if (*ox < 0) *ox = 0;
     if (*oy < 0) *oy = 0;
     if (*ox + (int)w * s > F.w) *ox = F.w - (int)w * s;
